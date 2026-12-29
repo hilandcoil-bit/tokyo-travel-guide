@@ -155,6 +155,38 @@
 
   const keys = { maps: readKey("maps"), chat: readKey("chat") };
 
+  // באתר שבאוויר אפשר לשאול גם בלי מפתח אישי, דרך המפתח של בעל האתר ששמור ב-Vercel
+  const SHARED_CHAT = "/api/gemini";
+  let sharedChat = false;
+
+  function hasChat() { return Boolean(keys.chat) || sharedChat; }
+
+  async function checkSharedChat() {
+    if (keys.chat) return;
+    try {
+      const response = await fetch(SHARED_CHAT, { signal: AbortSignal.timeout(6000) });
+      sharedChat = response.ok && (await response.json()).ready === true;
+    } catch (e) { /* כמו ב-Live Server: צריך מפתח אישי */ }
+  }
+
+  // מפתח אישי פונה ישר ל-Google. בלי מפתח אישי הבקשה עוברת דרך האתר
+  function sendToGemini(model, request, signal) {
+    if (!keys.chat && sharedChat) {
+      return fetch(SHARED_CHAT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: model, request: request }),
+        signal: signal
+      });
+    }
+    return fetch(API_BASE + model + ":generateContent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": keys.chat },
+      body: JSON.stringify(request),
+      signal: signal
+    });
+  }
+
   /* ---------- מסך הפתיחה ---------- */
 
   const setup = $("setup");
@@ -180,7 +212,8 @@
       setFieldError("maps", "");
       setFieldError("chat", "");
       setText($("setupError"), "");
-      $("setupCancel").hidden = !(keys.maps || keys.chat);
+      $("setupCancel").hidden = !(keys.maps || hasChat());
+      $("chatKeyHint").hidden = !sharedChat;
       setup.showModal();
     }
     if (kind && message) setFieldError(kind, message);
@@ -200,7 +233,7 @@
     });
     if (!valid) return;
 
-    if (!values.maps && !values.chat) {
+    if (!values.maps && !values.chat && !sharedChat) {
       setText($("setupError"), "צריך להדביק לפחות מפתח אחד.");
       inputs.maps.focus();
       return;
@@ -216,7 +249,7 @@
 
   $("setupCancel").addEventListener("click", function () { setup.close(); });
   setup.addEventListener("cancel", function (event) {
-    if (!keys.maps && !keys.chat) event.preventDefault();
+    if (!keys.maps && !hasChat()) event.preventDefault();
   });
   document.querySelectorAll("[data-open-setup]").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -711,7 +744,7 @@
     }
     $("weatherSource").hidden = loading || !weather;
     const hasBeach = placesIn(city).some(function (place) { return place.category === "beach"; });
-    const problems = keys.chat && hasBeach ? beachProblems(city) : [];
+    const problems = hasChat() && hasBeach ? beachProblems(city) : [];
     setText($("weatherEffect"), problems.length ? "המדריך לא שולח עכשיו לים: " + problems.join(", ") : "");
   }
 
@@ -793,16 +826,11 @@
     // המודל הראשי חושב הרבה כברירת מחדל. לשאלות פשוטות מספיקה חשיבה קצרה
     if (quick && model === MAIN_MODEL) generationConfig.thinkingConfig = { thinkingLevel: "low" };
     try {
-      const response = await fetch(API_BASE + model + ":generateContent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": keys.chat },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: instructions }] },
-          contents: contents,
-          generationConfig: generationConfig
-        }),
-        signal: controller.signal
-      });
+      const response = await sendToGemini(model, {
+        systemInstruction: { parts: [{ text: instructions }] },
+        contents: contents,
+        generationConfig: generationConfig
+      }, controller.signal);
       return { status: response.status, body: await response.text() };
     } catch (error) {
       console.error("Gemini", error);
@@ -811,6 +839,10 @@
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  function checkVisitorLimit(result) {
+    if (result && result.status === 429 && result.body.includes("visitor-limit")) throw chatError("visitor");
   }
 
   function isBusy(result) {
@@ -847,12 +879,14 @@
     } catch (error) {
       if (!quick || error.type === "offline") throw error;
     }
+    checkVisitorLimit(result);
     const first = result;
     if (!result || isBusy(result)) result = await callGemini(BACKUP_MODEL, contents, instructions, timeout, quick);
 
+    checkVisitorLimit(result);
     if (isBusy(result)) throw chatError(refusalType(first, result));
     if (result.status === 401 || result.status === 403 ||
-        (result.status === 400 && result.body.includes("API_KEY_INVALID"))) throw chatError("key");
+        (result.status === 400 && result.body.includes("API_KEY_INVALID"))) throw chatError(keys.chat ? "key" : "shared");
     if (result.status !== 200) {
       console.error("Gemini", result.status, result.body);
       throw chatError("other");
@@ -900,6 +934,8 @@
     quota: REFUSALS.quota,
     quotaMain: REFUSALS.quotaMain,
     timeout: "המדריך לא ענה בזמן. נסו שוב.",
+    visitor: "הגעתם למספר השאלות היומי באתר. אפשר להמשיך מחר, או להוסיף מפתח חינמי משלכם דרך \"החלפת מפתחות\" בתחתית העמודה.",
+    shared: "המדריך לא זמין כרגע באתר. אפשר להוסיף מפתח חינמי משלכם דרך \"החלפת מפתחות\" בתחתית העמודה.",
     unclear: "לא הצלחתי למצוא תשובה מתאימה. נסו לנסח את השאלה אחרת.",
     key: "המפתח לצ'אט נדחה. צריך להחליף אותו כדי לשאול את המדריך.",
     other: "משהו השתבש אצל המדריך. נסו שוב בעוד רגע."
@@ -1095,18 +1131,13 @@
     const timer = setTimeout(function () { controller.abort(); }, 40000);
     let body;
     try {
-      const response = await fetch(API_BASE + TTS_MODEL + ":generateContent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": keys.chat },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: text }] }],
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: { voiceConfig: { voice: "Kore" } }
-          }
-        }),
-        signal: controller.signal
-      });
+      const response = await sendToGemini(TTS_MODEL, {
+        contents: [{ role: "user", parts: [{ text: text }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { voice: "Kore" } }
+        }
+      }, controller.signal);
       if (!response.ok) throw new Error("TTS " + response.status + " " + await response.text());
       body = await response.json();
     } finally {
@@ -1270,7 +1301,7 @@
   async function addCity(name) {
     if (cityLoading) return false;
     setText($("cityError"), "");
-    if (!keys.chat) {
+    if (!hasChat()) {
       openSetup("chat", "כדי להוסיף עיר צריך מפתח לצ'אט. הביאו מפתח והדביקו אותו כאן.");
       return false;
     }
@@ -1557,7 +1588,7 @@
   }
 
   $("planToggle").addEventListener("click", function () {
-    if (!keys.chat) {
+    if (!hasChat()) {
       openSetup("chat", "כדי לתכנן טיול צריך מפתח לצ'אט. הביאו מפתח והדביקו אותו כאן.");
       return;
     }
@@ -2058,7 +2089,7 @@
   }
 
   $("photoButton").addEventListener("click", function () {
-    if (!keys.chat) {
+    if (!hasChat()) {
       openSetup("chat", "כדי לזהות תמונה צריך מפתח לצ'אט. הביאו מפתח והדביקו אותו כאן.");
       return;
     }
@@ -2112,12 +2143,13 @@
 
   /* ---------- התחלה ---------- */
 
-  if (!keys.chat) {
-    $("askForm").hidden = true;
-    $("rainRow").hidden = true;
-    $("chatMissing").hidden = false;
-    $("answer").textContent = "בינתיים אפשר לבחור מקום מהרשימה.";
+  function renderChatAccess(checked) {
+    $("askForm").hidden = !hasChat();
+    $("rainRow").hidden = !hasChat();
+    $("chatMissing").hidden = hasChat() || !checked;
+    if (checked && !hasChat()) $("answer").textContent = "בינתיים אפשר לבחור מקום מהרשימה.";
   }
+  renderChatAccess(Boolean(keys.chat));
   render();
   renderRoute();
   renderCity();
@@ -2125,5 +2157,9 @@
   setInterval(tick, 10000);
   document.addEventListener("visibilitychange", tick);
   loadMap();
-  if (!keys.maps && !keys.chat) openSetup();
+  checkSharedChat().then(function () {
+    renderChatAccess(true);
+    renderWeather();
+    if (!keys.maps && !hasChat()) openSetup();
+  });
 })();
