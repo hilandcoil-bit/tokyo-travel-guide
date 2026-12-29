@@ -4,14 +4,18 @@
   /* ---------- נתונים ---------- */
 
   const PLACES = [
-    { id: "tsukiji", name: "שוק צוקיג'י", english: "Tsukiji Outer Market", short: "צוקיג'י", category: "food", lat: 35.6654, lng: 139.7705, kids: true,
+    { id: "tsukiji", sub: "family", name: "שוק צוקיג'י", english: "Tsukiji Outer Market", short: "צוקיג'י", category: "food", lat: 35.6654, lng: 139.7705, kids: true,
       text: "סמטאות של דוכני סושי, חביתות יפניות ופירות ים, הכי טוב בבוקר." },
-    { id: "toyosu", name: "שוק טויוסו", english: "Toyosu Market", short: "טויוסו", category: "food", lat: 35.6441, lng: 139.7813, kids: true,
+    { id: "toyosu", sub: "family", name: "שוק טויוסו", english: "Toyosu Market", short: "טויוסו", category: "food", lat: 35.6441, lng: 139.7813, kids: true,
       text: "שוק הדגים הגדול והמקורה של טוקיו, עם מסעדות סושי טרי." },
-    { id: "ameyoko", name: "שוק אמיוקו", english: "Ameyoko Market", short: "אמיוקו", category: "food", lat: 35.7100, lng: 139.7745, kids: true,
+    { id: "ameyoko", sub: "family", name: "שוק אמיוקו", english: "Ameyoko Market", short: "אמיוקו", category: "food", lat: 35.7100, lng: 139.7745, kids: true,
       text: "רחוב שוק תוסס ליד אואנו, עם אוכל רחוב, חטיפים ומציאות." },
     { id: "omoide", name: "אומוידה יוקוצ'ו", english: "Omoide Yokocho", short: "אומוידה", category: "food", lat: 35.6929, lng: 139.6996, kids: false,
       text: "סמטה צרה בשינג'וקו עם פנסים אדומים ודוכני שיפודים קטנים, בעיקר בערב." },
+    { id: "kyubey", sub: "premium", name: "קיובי גינזה", english: "Ginza Kyubey", short: "קיובי", category: "food", lat: 35.6685, lng: 139.7613, kids: false,
+      text: "מסעדת סושי יוקרתית וותיקה בגינזה, שבה השף מכין כל יחידה מולכם. כדאי להזמין מקום מראש." },
+    { id: "ukai", sub: "premium", name: "טופויה אוקאי", english: "Tokyo Shiba Tofuya Ukai", short: "אוקאי", category: "food", lat: 35.6576, lng: 139.7451, kids: false,
+      text: "ארוחת טופו חגיגית בבית יפני מסורתי עם גן, למרגלות מגדל טוקיו. כדאי להזמין מקום מראש." },
     { id: "odaiba", name: "חוף אודייבה", english: "Odaiba Beach", short: "אודייבה", category: "beach", lat: 35.6311, lng: 139.7774, kids: true,
       text: "חוף חולי לטיול ולשקיעה מול גשר הקשת בענן, בדרך כלל בלי רחצה." },
     { id: "kasai", name: "חוף קסאי", english: "Kasai Marine Park Beach", short: "קסאי", category: "beach", lat: 35.6382, lng: 139.8530, kids: true,
@@ -27,9 +31,26 @@
     { id: "museum", name: "המוזיאון הלאומי של טוקיו", english: "Tokyo National Museum", short: "המוזיאון הלאומי", category: "culture", lat: 35.7190, lng: 139.7760, kids: true,
       text: "חרבות סמוראים, קימונו ואמנות יפנית במבנה מקורה בפארק אואנו." },
     { id: "tower", name: "מגדל טוקיו", english: "Tokyo Tower", short: "מגדל טוקיו", category: "culture", lat: 35.6584, lng: 139.7455, kids: true,
-      text: "המגדל האדום-לבן המפורסם, עם תצפיות על כל העיר." }
+      text: "המגדל האדום-לבן המפורסם, עם תצפיות על כל העיר." },
+    { id: "goldengai", sub: "bars", name: "גולדן גאי", english: "Golden Gai", short: "גולדן גאי", category: "nightlife", lat: 35.6940, lng: 139.7047, kids: false,
+      text: "סמטאות צרות בשינג'וקו עם עשרות ברים זעירים, לכל אחד אופי משלו." },
+    { id: "benfiddich", sub: "bars", name: "בר בנפידיך", english: "Bar Benfiddich", short: "בנפידיך", category: "nightlife", lat: 35.6895, lng: 139.6966, kids: false,
+      text: "בר קוקטיילים קטן ואפלולי בשינג'וקו, שמתמחה בעשבי תיבול ובמשקאות בעבודת יד." },
+    { id: "highfive", sub: "bars", name: "בר היי פייב", english: "Bar High Five", short: "היי פייב", category: "nightlife", lat: 35.6716, lng: 139.7629, kids: false,
+      text: "בר קוקטיילים יפני קלאסי בגינזה, שבו הברמן מתאים את המשקה לטעם שלכם." },
+    { id: "womb", sub: "clubs", name: "מועדון וומב", english: "WOMB", short: "וומב", category: "nightlife", lat: 35.6584, lng: 139.6950, kids: false,
+      text: "מועדון טכנו והאוס ותיק בשיבויה, עם כדור מראות ענק. הכניסה מגיל 20, עם דרכון." },
+    { id: "zerotokyo", sub: "clubs", name: "זירו טוקיו", english: "ZEROTOKYO", short: "זירו טוקיו", category: "nightlife", lat: 35.6959, lng: 139.7007, kids: false,
+      text: "מועדון גדול בכמה קומות מתחת למגדל קבוקיצ'ו בשינג'וקו. הכניסה מגיל 20, עם דרכון." }
   ];
-  const CATEGORY_NAMES = { food: "אוכל", beach: "חופים", culture: "תרבות" };
+  const CATEGORY_NAMES = { food: "אוכל", beach: "חופים", culture: "תרבות", nightlife: "חיי לילה" };
+
+  const SUB_NAMES = { family: "לכל המשפחה", premium: "פרימיום", bars: "ברים", clubs: "מועדונים" };
+  // תתי-הקטגוריות של כל קטגוריה, וכפתור "הכול" שלהן
+  const SUB_FILTERS = {
+    food: { all: "כל האוכל", subs: ["family", "premium"] },
+    nightlife: { all: "כל חיי הלילה", subs: ["bars", "clubs"] }
+  };
 
   const MAP_CENTER = { lat: 35.655, lng: 139.77 };
   const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models/";
@@ -141,6 +162,7 @@
   /* ---------- רשימה, סינון ובחירה ---------- */
 
   let filter = "all";
+  let subFilter = "all"; // תת-קטגוריה בתוך הסינון הנוכחי
   let selectedId = null;
   let map = null;
   let mapRejected = false;
@@ -159,10 +181,12 @@
   }
 
   function isVisible(place) {
-    return filter === "all" || place.category === filter;
+    if (filter === "all") return true;
+    return place.category === filter && (subFilter === "all" || place.sub === subFilter);
   }
 
   function kidsText(place) {
+    if (place.category === "nightlife") return "לא מתאים לילדים";
     return place.kids ? "מתאים לילדים" : "פחות מתאים לילדים";
   }
 
@@ -188,6 +212,12 @@
     document.querySelectorAll("#filters button").forEach(function (button) {
       button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
     });
+    document.querySelectorAll(".sub-filters").forEach(function (group) {
+      group.hidden = group.dataset.category !== filter;
+    });
+    document.querySelectorAll(".sub-filters button").forEach(function (button) {
+      button.setAttribute("aria-pressed", String(button.dataset.sub === subFilter));
+    });
     document.querySelectorAll("#places li").forEach(function (item) {
       const place = findPlace(item.dataset.id);
       const selected = place.id === selectedId;
@@ -204,8 +234,9 @@
     });
   }
 
-  function setFilter(next) {
+  function setFilter(next, nextSub) {
     filter = next;
+    subFilter = nextSub || "all";
     const selected = findPlace(selectedId);
     if (selected && !isVisible(selected)) {
       selectedId = null;
@@ -232,7 +263,7 @@
 
   function selectPlace(id) {
     const place = findPlace(id);
-    if (!isVisible(place)) filter = "all";
+    if (!isVisible(place)) { filter = "all"; subFilter = "all"; }
     selectedId = id;
     render();
     showOnMap(place);
@@ -243,6 +274,22 @@
   $("filters").addEventListener("click", function (event) {
     const button = event.target.closest("[data-filter]");
     if (button) setFilter(button.dataset.filter);
+  });
+
+  // שורת תת-סינון לכל קטגוריה שיש לה תתי-קטגוריות
+  Object.keys(SUB_FILTERS).forEach(function (category) {
+    const group = element("div", "filters sub-filters " + category);
+    group.dataset.category = category;
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "סינון: " + CATEGORY_NAMES[category]);
+    ["all"].concat(SUB_FILTERS[category].subs).forEach(function (sub) {
+      const button = element("button", "", sub === "all" ? SUB_FILTERS[category].all : SUB_NAMES[sub]);
+      button.type = "button";
+      button.dataset.sub = sub;
+      button.addEventListener("click", function () { setFilter(category, sub); });
+      group.append(button);
+    });
+    $("places").before(group);
   });
 
   /* ---------- המפה ---------- */
@@ -337,11 +384,13 @@
     "החזר רק JSON, בלי שום טקסט נוסף, במבנה הזה:",
     '{"placeId": "ה-id של המקום מהרשימה", "answer": "תשובה בעברית, משפט או שניים"}',
     "אם השאלה לא קשורה לטיול, ענה בנימוס ובכל זאת הצע מקום מתאים מהרשימה.",
+    "אל תציע ברים או מועדונים כשמטיילים עם ילדים.",
     "אל תמציא שעות פתיחה או מחירים. אין לך מידע על מזג האוויר עכשיו.",
     "רשימת המקומות:",
     JSON.stringify(PLACES.map(function (place) {
       return {
         id: place.id, name: place.name, english: place.english, category: CATEGORY_NAMES[place.category],
+        subcategory: SUB_NAMES[place.sub],
         lat: place.lat, lng: place.lng, description: place.text, goodForKids: place.kids
       };
     }))

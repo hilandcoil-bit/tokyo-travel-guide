@@ -9,6 +9,7 @@
   --food: #c8322b;
   --beach: #0b7f86;
   --culture: #2563c9;
+  --nightlife: #7a35b8;
 }
 
 * { box-sizing: border-box; }
@@ -103,9 +104,9 @@ input {
   border-radius: 8px;
 }
 
-.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; }
 .filters button {
-  padding: 7px 16px;
+  padding: 7px 10px;
   color: var(--navy);
   background: #fff;
   border: 1px solid var(--navy);
@@ -113,6 +114,10 @@ input {
   font-weight: 600;
 }
 .filters button[aria-pressed="true"] { color: #fff; background: var(--navy); }
+
+.sub-filters { margin-top: -6px; }
+.sub-filters button { padding: 4px 13px; color: var(--category); border-color: var(--category); font-size: 15px; }
+.sub-filters button[aria-pressed="true"] { background: var(--category); }
 
 .places { margin: 0; padding: 0; list-style: none; }
 .places li + li { border-top: 1px solid var(--line); }
@@ -140,6 +145,7 @@ input {
 .food { --category: var(--food); }
 .beach { --category: var(--beach); }
 .culture { --category: var(--culture); }
+.nightlife { --category: var(--nightlife); }
 
 footer { margin-top: auto; text-align: center; }
 
