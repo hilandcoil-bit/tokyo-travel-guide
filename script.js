@@ -432,9 +432,12 @@
     return error;
   }
 
-  async function callGemini(model, contents, instructions, timeout) {
+  async function callGemini(model, contents, instructions, timeout, quick) {
     const controller = new AbortController();
     const timer = setTimeout(function () { controller.abort(); }, timeout);
+    const generationConfig = { responseMimeType: "application/json" };
+    // המודל הראשי חושב הרבה כברירת מחדל. לשאלות פשוטות מספיקה חשיבה קצרה
+    if (quick && model === MAIN_MODEL) generationConfig.thinkingConfig = { thinkingLevel: "low" };
     try {
       const response = await fetch(API_BASE + model + ":generateContent", {
         method: "POST",
@@ -442,13 +445,15 @@
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: instructions }] },
           contents: contents,
-          generationConfig: { responseMimeType: "application/json" }
+          generationConfig: generationConfig
         }),
         signal: controller.signal
       });
       return { status: response.status, body: await response.text() };
     } catch (error) {
-      throw chatError(controller.signal.aborted ? "timeout" : "offline");
+      console.error("Gemini", error);
+      if (controller.signal.aborted) throw chatError("timeout");
+      throw chatError(navigator.onLine === false ? "offline" : "dropped");
     } finally {
       clearTimeout(timer);
     }
@@ -471,10 +476,16 @@
     return null;
   }
 
-  // בקשה אחת, ועוד אחת עם מודל הגיבוי רק אם הראשון עמוס. מחזיר את הטקסט של התשובה
-  async function requestGemini(contents, instructions, timeout) {
-    let result = await callGemini(MAIN_MODEL, contents, instructions, timeout);
-    if (isBusy(result)) result = await callGemini(BACKUP_MODEL, contents, instructions, timeout);
+  // בקשה אחת, ועוד אחת עם מודל הגיבוי רק אם הראשון עמוס (ובבקשה מהירה, גם אם הוא לא עונה בזמן או שהחיבור נקטע).
+  // מחזיר את הטקסט של התשובה
+  async function requestGemini(contents, instructions, timeout, quick) {
+    let result = null;
+    try {
+      result = await callGemini(MAIN_MODEL, contents, instructions, timeout, quick);
+    } catch (error) {
+      if (!quick || error.type === "offline") throw error;
+    }
+    if (!result || isBusy(result)) result = await callGemini(BACKUP_MODEL, contents, instructions, timeout, quick);
 
     if (isBusy(result)) throw chatError("busy");
     if (result.status === 401 || result.status === 403 ||
@@ -495,7 +506,7 @@
 
   async function askGuide(question) {
     const userTurn = { role: "user", parts: [{ text: question }] };
-    const text = await requestGemini(history.concat(userTurn), INSTRUCTIONS, 60000);
+    const text = await requestGemini(history.concat(userTurn), INSTRUCTIONS, 30000, true);
     const data = extractJson(text, function (item) {
       return findPlace(item.placeId) && typeof item.answer === "string" && item.answer.trim();
     });
@@ -510,6 +521,7 @@
 
   const ERROR_MESSAGES = {
     offline: NO_INTERNET,
+    dropped: "החיבור ל-Google נקטע לפני שהגיעה תשובה. בדקו את האינטרנט ונסו שוב.",
     busy: BUSY,
     timeout: "המדריך לא ענה בזמן. נסו שוב.",
     unclear: "לא הצלחתי למצוא תשובה מתאימה. נסו לנסח את השאלה אחרת.",
@@ -837,7 +849,7 @@
     const text = await requestGemini([{ role: "user", parts: [
       { text: "איזה מקום ב" + PHOTO_CITY.name + " רואים בתמונה?" },
       { inline_data: { mime_type: "image/jpeg", data: dataUrl.slice(dataUrl.indexOf(",") + 1) } }
-    ] }], PHOTO_INSTRUCTIONS, 60000);
+    ] }], PHOTO_INSTRUCTIONS, 30000, true);
 
     const data = extractJson(text, function (item) { return typeof item.found === "boolean"; });
     if (!data) throw chatError("unclear");
@@ -984,6 +996,9 @@
     const run = photoRun;
     $("photo").hidden = false;
     updatePlanLayout();
+    const slowNote = setTimeout(function () {
+      if (run === photoRun) setText($("photoStatus"), "עדיין מזהים, זה לוקח קצת יותר מהרגיל…");
+    }, 10000);
 
     try {
       if (!PHOTO_TYPES.includes(file.type)) throw chatError("file");
@@ -1004,6 +1019,7 @@
       setText($("photoError"), PHOTO_ERRORS[error.type] || ERROR_MESSAGES[error.type] || ERROR_MESSAGES.other);
       if (error.type === "key") openSetup("chat", CHAT_KEY_REJECTED);
     } finally {
+      clearTimeout(slowNote);
       event.target.value = ""; // כדי שאפשר יהיה לבחור שוב את אותה תמונה
       if (run === photoRun) {
         setText($("photoStatus"), "");
