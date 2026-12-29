@@ -69,6 +69,14 @@ h1 span { margin-inline-start: 4px; font-size: 18px; font-weight: 600; white-spa
 }
 .cities button:hover { background: #d5deee; }
 .cities button[aria-pressed="true"] { color: #fff; background: var(--navy); }
+.cities .city-open { background: #fff; box-shadow: inset 0 0 0 1.5px var(--navy); }
+
+.city-form { display: grid; gap: 6px; }
+.city-form label { color: var(--navy); font-weight: 700; }
+.city-row { display: flex; gap: 8px; }
+.city-row input { flex: 1; min-width: 0; }
+.city-note { color: var(--muted); font-size: 14px; }
+.city-offer { justify-self: start; }
 
 .answer {
   padding: 4px 14px;

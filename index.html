@@ -26,8 +26,22 @@
       </header>
 
       <div id="cities" class="cities" role="group" aria-label="בחירת עיר"></div>
+      <form id="cityForm" class="city-form" hidden>
+        <label for="cityName">איזו עיר בעולם להוסיף?</label>
+        <div class="city-row">
+          <input id="cityName" type="text" maxlength="60" autocomplete="off" enterkeyhint="go" placeholder="למשל: פריז">
+          <button id="citySubmit" type="submit" class="primary">הוספה</button>
+        </div>
+      </form>
+      <p id="cityStatus" class="plan-status" role="status" hidden></p>
+      <p id="cityError" class="error" role="alert" hidden></p>
+      <div id="cityNote" class="city-note" hidden>
+        <p id="cityNoteText"></p>
+        <button id="cityRemove" type="button" class="link"></button>
+      </div>
 
       <div id="answer" class="answer" aria-live="polite">שלום! ספרו לי מה בא לכם לעשות, ואמצא לכם עיר ומקום.</div>
+      <button id="cityOffer" type="button" class="primary city-offer" hidden></button>
 
       <form id="askForm" class="ask">
         <input id="question" type="text" maxlength="500" autocomplete="off" enterkeyhint="send"
