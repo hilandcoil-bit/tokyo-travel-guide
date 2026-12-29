@@ -59,7 +59,13 @@
   const STORAGE = { maps: "tokyo-guide-maps-key", chat: "tokyo-guide-chat-key" };
 
   const NO_INTERNET = "אין חיבור לאינטרנט. בדקו את החיבור ונסו שוב.";
-  const BUSY = "המדריך עמוס כרגע או שנגמרה המכסה. נסו שוב בעוד כמה דקות.";
+  // מה Google ענתה כשהיא סירבה, בכל מקום שמשתמש ב-Gemini
+  const REFUSALS = {
+    busy: "השרתים של Google עמוסים כרגע. נסו שוב בעוד כמה דקות.",
+    rate: "נשלחו ל-Google יותר מדי בקשות בזמן קצר. חכו דקה או שתיים ונסו שוב.",
+    quota: "נגמרה המכסה היומית של המפתח ב-Google. היא מתחדשת בערך ב-10:00 בבוקר, שעון ישראל.",
+    quotaMain: "נגמרה המכסה היומית של המודל הראשי, ומודל הגיבוי לא זמין כרגע. נסו שוב בעוד כמה דקות. המכסה מתחדשת בערך ב-10:00 בבוקר, שעון ישראל."
+  };
   const STORAGE_BLOCKED = "הדפדפן לא מאפשר לשמור את המפתחות. כדאי לנסות חלון רגיל ולא חלון פרטי.";
 
   const $ = function (id) { return document.getElementById(id); };
@@ -271,12 +277,19 @@
     map.panTo({ lat: place.lat, lng: place.lng });
     if (map.getZoom() < 14) map.setZoom(14);
 
+    // פותח ניווט ב-Google Maps, בלי להשתמש במפתחות
+    const directions = element("a", "directions", "איך מגיעים");
+    directions.href = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(place.lat + "," + place.lng);
+    directions.target = "_blank";
+    directions.rel = "noopener";
+
     const content = element("div", "info");
     content.dir = "rtl";
     content.append(
       element("strong", "", place.name),
       element("div", "", place.text),
-      element("div", "kids", kidsText(place))
+      element("div", "kids", kidsText(place)),
+      directions
     );
     infoWindow.setContent(content);
     infoWindow.open({ map: map, anchor: markers[place.id].marker, shouldFocus: false });
@@ -463,6 +476,14 @@
     return result.status === 429 || result.status === 503;
   }
 
+  // Google מציינת בתשובה אם נגמרה המכסה היומית, להבדיל מיותר מדי בקשות בדקה (429) או מעומס (503).
+  // first ריק אם המודל הראשי לא ענה בכלל
+  function refusalType(first, backup) {
+    const isDaily = function (result) { return result.status === 429 && /PerDay/i.test(result.body); };
+    if (first && isDaily(first)) return isDaily(backup) ? "quota" : "quotaMain";
+    return (first || backup).status === 429 && !isDaily(first || backup) ? "rate" : "busy";
+  }
+
   // מחלץ את ה-JSON הראשון שעובר את הבדיקה, גם אם יש טקסט סביבו
   function extractJson(text, accept) {
     for (let start = text.indexOf("{"); start !== -1; start = text.indexOf("{", start + 1)) {
@@ -485,10 +506,10 @@
     } catch (error) {
       if (!quick || error.type === "offline") throw error;
     }
+    const first = result;
     if (!result || isBusy(result)) result = await callGemini(BACKUP_MODEL, contents, instructions, timeout, quick);
 
-    // Google מציינת בתשובה אם נגמרה המכסה היומית, להבדיל מעומס רגעי
-    if (isBusy(result)) throw chatError(result.status === 429 && /PerDay/i.test(result.body) ? "quota" : "busy");
+    if (isBusy(result)) throw chatError(refusalType(first, result));
     if (result.status === 401 || result.status === 403 ||
         (result.status === 400 && result.body.includes("API_KEY_INVALID"))) throw chatError("key");
     if (result.status !== 200) {
@@ -523,8 +544,10 @@
   const ERROR_MESSAGES = {
     offline: NO_INTERNET,
     dropped: "החיבור ל-Google נקטע לפני שהגיעה תשובה. בדקו את האינטרנט ונסו שוב.",
-    busy: BUSY,
-    quota: "נגמרה המכסה היומית של המפתח ב-Google. היא מתחדשת בערך ב-10:00 בבוקר, שעון ישראל.",
+    busy: REFUSALS.busy,
+    rate: REFUSALS.rate,
+    quota: REFUSALS.quota,
+    quotaMain: REFUSALS.quotaMain,
     timeout: "המדריך לא ענה בזמן. נסו שוב.",
     unclear: "לא הצלחתי למצוא תשובה מתאימה. נסו לנסח את השאלה אחרת.",
     key: "המפתח לצ'אט נדחה. צריך להחליף אותו כדי לשאול את המדריך.",
@@ -1060,10 +1083,13 @@
   ].join("\n");
 
   const PHOTO_BAD_FILE = "אפשר לבחור רק תמונה מסוג JPG, PNG או WEBP. אפשר לצלם את המסך כשהתמונה פתוחה, ולבחור את הצילום.";
+  const PHOTO_NOT_CHECKED = "עוד לא הצלחתי לבדוק את התמונה. ";
   const PHOTO_ERRORS = {
     file: PHOTO_BAD_FILE,
-    busy: "עוד לא הצלחתי לבדוק את התמונה, כי יש עומס אצל Google. נסו שוב בעוד כמה דקות.",
-    quota: "לא הצלחתי לבדוק את התמונה, כי נגמרה המכסה היומית של המפתח ב-Google. היא מתחדשת בערך ב-10:00 בבוקר, שעון ישראל.",
+    busy: PHOTO_NOT_CHECKED + REFUSALS.busy,
+    rate: PHOTO_NOT_CHECKED + REFUSALS.rate,
+    quota: PHOTO_NOT_CHECKED + REFUSALS.quota,
+    quotaMain: PHOTO_NOT_CHECKED + REFUSALS.quotaMain,
     unreadable: "לא הצלחנו לפתוח את התמונה. אפשר לצלם את המסך כשהיא פתוחה, ולבחור את הצילום.",
     unclear: "התשובה שהתקבלה לא הייתה תקינה. בחרו את התמונה שוב.",
     timeout: "הזיהוי לקח יותר מדי זמן. בחרו את התמונה שוב.",

@@ -357,6 +357,7 @@ footer { margin-top: auto; text-align: center; }
 .info { max-width: 250px; color: var(--text); font: 15px/1.5 "Assistant", "Heebo", "Segoe UI", "Arial Hebrew", Arial, sans-serif; text-align: right; }
 .info strong { display: block; color: var(--navy); font-size: 18px; }
 .info .kids { margin-top: 6px; font-weight: 700; }
+.info .directions { display: inline-block; margin-top: 8px; padding: 6px 14px; color: #fff; background: var(--navy); border-radius: 8px; font-weight: 700; text-decoration: none; }
 
 /* מסך הפתיחה */
 .setup {
