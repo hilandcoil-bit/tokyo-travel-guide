@@ -487,7 +487,8 @@
     }
     if (!result || isBusy(result)) result = await callGemini(BACKUP_MODEL, contents, instructions, timeout, quick);
 
-    if (isBusy(result)) throw chatError("busy");
+    // Google מציינת בתשובה אם נגמרה המכסה היומית, להבדיל מעומס רגעי
+    if (isBusy(result)) throw chatError(result.status === 429 && /PerDay/i.test(result.body) ? "quota" : "busy");
     if (result.status === 401 || result.status === 403 ||
         (result.status === 400 && result.body.includes("API_KEY_INVALID"))) throw chatError("key");
     if (result.status !== 200) {
@@ -523,6 +524,7 @@
     offline: NO_INTERNET,
     dropped: "החיבור ל-Google נקטע לפני שהגיעה תשובה. בדקו את האינטרנט ונסו שוב.",
     busy: BUSY,
+    quota: "נגמרה המכסה היומית של המפתח ב-Google. היא מתחדשת בערך ב-10:00 בבוקר, שעון ישראל.",
     timeout: "המדריך לא ענה בזמן. נסו שוב.",
     unclear: "לא הצלחתי למצוא תשובה מתאימה. נסו לנסח את השאלה אחרת.",
     key: "המפתח לצ'אט נדחה. צריך להחליף אותו כדי לשאול את המדריך.",
@@ -791,6 +793,8 @@
   const PHOTO_BAD_FILE = "אפשר לבחור רק תמונה מסוג JPG, PNG או WEBP. אפשר לצלם את המסך כשהתמונה פתוחה, ולבחור את הצילום.";
   const PHOTO_ERRORS = {
     file: PHOTO_BAD_FILE,
+    busy: "עוד לא הצלחתי לבדוק את התמונה, כי יש עומס אצל Google. נסו שוב בעוד כמה דקות.",
+    quota: "לא הצלחתי לבדוק את התמונה, כי נגמרה המכסה היומית של המפתח ב-Google. היא מתחדשת בערך ב-10:00 בבוקר, שעון ישראל.",
     unreadable: "לא הצלחנו לפתוח את התמונה. אפשר לצלם את המסך כשהיא פתוחה, ולבחור את הצילום.",
     unclear: "התשובה שהתקבלה לא הייתה תקינה. בחרו את התמונה שוב.",
     timeout: "הזיהוי לקח יותר מדי זמן. בחרו את התמונה שוב.",
@@ -946,8 +950,8 @@
     const box = $("photoResult");
     if (!result) {
       box.replaceChildren(
-        element("p", "photo-name", "לא זיהיתי את המקום"),
-        element("p", "photo-text", "לא מצאתי בתמונה מקום ב" + PHOTO_CITY.name + " שאני מכיר, ואני מעדיף לא לנחש. נסו תמונה שרואים בה יותר מהמקום.")
+        element("p", "photo-name", "לא מצאתי את המקום שבתמונה"),
+        element("p", "photo-text", "הסתכלתי, ולא זיהיתי כאן מקום ב" + PHOTO_CITY.name + ". אני מעדיף להגיד את זה ולא לנחש. אולי תמונה אחרת, שרואים בה יותר מהמקום, תעזור.")
       );
       return;
     }
