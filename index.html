@@ -29,6 +29,48 @@
       </div>
       <p id="chatError" class="error" role="alert" hidden></p>
 
+      <section class="planner" aria-label="תכנון טיול">
+        <button id="planToggle" type="button" class="plan-toggle" aria-expanded="false" aria-controls="planForm">תכנון טיול</button>
+
+        <form id="planForm" class="plan-form" hidden>
+          <fieldset>
+            <legend>כמה ימים?</legend>
+            <div class="choices">
+              <label><input type="radio" name="days" value="1" checked><span>יום אחד</span></label>
+              <label><input type="radio" name="days" value="2"><span>יומיים</span></label>
+              <label><input type="radio" name="days" value="3"><span>3 ימים</span></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>תקציב</legend>
+            <div class="choices">
+              <label><input type="radio" name="budget" value="נמוך"><span>נמוך</span></label>
+              <label><input type="radio" name="budget" value="בינוני" checked><span>בינוני</span></label>
+              <label><input type="radio" name="budget" value="גבוה"><span>גבוה</span></label>
+            </div>
+          </fieldset>
+          <div class="field">
+            <label for="planWho">מי מגיע? <small>(לא חובה)</small></label>
+            <input id="planWho" type="text" maxlength="150" autocomplete="off" placeholder="למשל: זוג עם ילדה בת 6">
+          </div>
+          <div class="field">
+            <label for="planWishes">מה חשוב לנו? <small>(לא חובה)</small></label>
+            <input id="planWishes" type="text" maxlength="250" autocomplete="off" placeholder="למשל: אוכל טוב ובלי למהר">
+          </div>
+          <button id="planSubmit" type="submit" class="primary">בניית תוכנית</button>
+        </form>
+
+        <p id="planStatus" class="plan-status" role="status" hidden></p>
+        <p id="planError" class="error" role="alert" hidden></p>
+
+        <div id="plan" class="plan" hidden>
+          <h2>התוכנית שלכם</h2>
+          <div id="planDays" class="filters" role="group" aria-label="בחירת יום"></div>
+          <ol id="planStops" class="plan-stops"></ol>
+          <button id="planClear" type="button" class="link">ניקוי התוכנית</button>
+        </div>
+      </section>
+
       <div id="filters" class="filters" role="group" aria-label="סינון מקומות">
         <button type="button" data-filter="all" aria-pressed="true">הכול</button>
         <button type="button" data-filter="food" aria-pressed="false">אוכל</button>

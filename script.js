@@ -167,6 +167,10 @@
   let map = null;
   let mapRejected = false;
   let infoWindow = null;
+  let mapsLibrary = null;
+  let plan = null;     // מערך ימים, ובכל יום מערך עצירות
+  let planDay = 0;
+  let planLine = null;
   const markers = {}; // id -> { marker, sign }
 
   function element(tag, className, text) {
@@ -183,6 +187,12 @@
   function isVisible(place) {
     if (filter === "all") return true;
     return place.category === filter && (subFilter === "all" || place.sub === subFilter);
+  }
+
+  // מספר העצירה ביום המוצג, או 0 אם המקום לא ביום הזה
+  function stepOf(place) {
+    if (!plan) return 0;
+    return plan[planDay].findIndex(function (stop) { return stop.placeId === place.id; }) + 1;
   }
 
   function kidsText(place) {
@@ -227,10 +237,18 @@
 
       const entry = markers[place.id];
       if (!entry) return;
-      const target = isVisible(place) ? map : null;
+      const step = stepOf(place);
+      const target = isVisible(place) || step ? map : null;
       if (entry.marker.map !== target) entry.marker.map = target;
       entry.sign.classList.toggle("selected", selected);
-      entry.marker.zIndex = selected ? 1000 : null;
+      entry.sign.classList.toggle("faded", Boolean(plan) && !step && !selected);
+      if (step) entry.sign.dataset.step = step;
+      else delete entry.sign.dataset.step;
+      entry.marker.title = step ? step + ". " + place.name : place.name;
+      entry.marker.zIndex = selected ? 1000 : (step ? 500 : null);
+    });
+    document.querySelectorAll("#planStops .stop").forEach(function (button) {
+      button.setAttribute("aria-current", String(button.dataset.id === selectedId));
     });
   }
 
@@ -261,12 +279,13 @@
     infoWindow.open({ map: map, anchor: markers[place.id].marker, shouldFocus: false });
   }
 
-  function selectPlace(id) {
+  function selectPlace(id, keepScroll) {
     const place = findPlace(id);
     if (!isVisible(place)) { filter = "all"; subFilter = "all"; }
     selectedId = id;
     render();
     showOnMap(place);
+    if (keepScroll) return;
     const row = document.querySelector('#places li[data-id="' + id + '"]');
     row.scrollIntoView({ block: "nearest" });
   }
@@ -320,14 +339,18 @@
     openSetup("maps", "Google דחתה את המפתח למפה. בדקו שהעתקתם את כולו, או הביאו מפתח חדש. אם הוא עבד קודם, ייתכן שנגמרה המכסה להיום.");
   };
 
+  function defaultZoom() {
+    return window.innerWidth > 760 ? 12 : 10;
+  }
+
   window.initTokyoMap = async function () {
     try {
-      const mapsLibrary = await google.maps.importLibrary("maps");
+      mapsLibrary = await google.maps.importLibrary("maps");
       const markerLibrary = await google.maps.importLibrary("marker");
 
       const newMap = new mapsLibrary.Map($("map"), {
         center: MAP_CENTER,
-        zoom: window.innerWidth > 760 ? 12 : 10,
+        zoom: defaultZoom(),
         mapId: "DEMO_MAP_ID",
         mapTypeControl: false,
         streetViewControl: false,
@@ -352,6 +375,7 @@
       map = newMap;
       $("mapMessage").hidden = true;
       render();
+      if (plan) drawPlanDay();
       // אם כבר נבחר מקום בזמן שהמפה נטענה
       if (selectedId) showOnMap(findPlace(selectedId));
     } catch (error) {
@@ -378,6 +402,14 @@
 
   const history = []; // השיחה עד עכשיו, בפורמט של Gemini
 
+  const PLACES_JSON = JSON.stringify(PLACES.map(function (place) {
+    return {
+      id: place.id, name: place.name, english: place.english, category: CATEGORY_NAMES[place.category],
+      subcategory: SUB_NAMES[place.sub],
+      lat: place.lat, lng: place.lng, description: place.text, goodForKids: place.kids
+    };
+  }));
+
   const INSTRUCTIONS = [
     "אתה מדריך טיולים ידידותי בטוקיו.",
     "לכל שאלה בחר מקום אחד בלבד מהרשימה, זה שהכי מתאים לשאלה ולהמשך השיחה.",
@@ -387,13 +419,7 @@
     "אל תציע ברים או מועדונים כשמטיילים עם ילדים.",
     "אל תמציא שעות פתיחה או מחירים. אין לך מידע על מזג האוויר עכשיו.",
     "רשימת המקומות:",
-    JSON.stringify(PLACES.map(function (place) {
-      return {
-        id: place.id, name: place.name, english: place.english, category: CATEGORY_NAMES[place.category],
-        subcategory: SUB_NAMES[place.sub],
-        lat: place.lat, lng: place.lng, description: place.text, goodForKids: place.kids
-      };
-    }))
+    PLACES_JSON
   ].join("\n");
 
   function chatError(type) {
@@ -402,15 +428,15 @@
     return error;
   }
 
-  async function callGemini(model, contents) {
+  async function callGemini(model, contents, instructions, timeout) {
     const controller = new AbortController();
-    const timer = setTimeout(function () { controller.abort(); }, 60000);
+    const timer = setTimeout(function () { controller.abort(); }, timeout);
     try {
       const response = await fetch(API_BASE + model + ":generateContent", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": keys.chat },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: INSTRUCTIONS }] },
+          systemInstruction: { parts: [{ text: instructions }] },
           contents: contents,
           generationConfig: { responseMimeType: "application/json" }
         }),
@@ -428,27 +454,23 @@
     return result.status === 429 || result.status === 503;
   }
 
-  // מחלץ את ה-JSON הראשון שיש בו מקום מהרשימה ותשובה, גם אם יש טקסט סביבו
-  function extractReply(text) {
+  // מחלץ את ה-JSON הראשון שעובר את הבדיקה, גם אם יש טקסט סביבו
+  function extractJson(text, accept) {
     for (let start = text.indexOf("{"); start !== -1; start = text.indexOf("{", start + 1)) {
       for (let end = text.indexOf("}", start); end !== -1; end = text.indexOf("}", end + 1)) {
         let data;
         try { data = JSON.parse(text.slice(start, end + 1)); } catch (e) { continue; }
-        if (findPlace(data.placeId) && typeof data.answer === "string" && data.answer.trim()) {
-          return { placeId: data.placeId, answer: data.answer.trim() };
-        }
+        if (accept(data)) return data;
         break;
       }
     }
     return null;
   }
 
-  async function askGuide(question) {
-    const userTurn = { role: "user", parts: [{ text: question }] };
-    const contents = history.concat(userTurn);
-
-    let result = await callGemini(MAIN_MODEL, contents);
-    if (isBusy(result)) result = await callGemini(BACKUP_MODEL, contents);
+  // בקשה אחת, ועוד אחת עם מודל הגיבוי רק אם הראשון עמוס. מחזיר את הטקסט של התשובה
+  async function requestGemini(contents, instructions, timeout) {
+    let result = await callGemini(MAIN_MODEL, contents, instructions, timeout);
+    if (isBusy(result)) result = await callGemini(BACKUP_MODEL, contents, instructions, timeout);
 
     if (isBusy(result)) throw chatError("busy");
     if (result.status === 401 || result.status === 403 ||
@@ -458,19 +480,29 @@
       throw chatError("other");
     }
 
-    let text = "";
     try {
-      text = JSON.parse(result.body).candidates[0].content.parts
+      return JSON.parse(result.body).candidates[0].content.parts
         .filter(function (part) { return part.text && !part.thought; })
         .map(function (part) { return part.text; }).join("");
-    } catch (e) { /* תשובה ריקה, מטופלת בהמשך */ }
+    } catch (e) {
+      return ""; // תשובה ריקה, מטופלת אצל מי שביקש
+    }
+  }
 
-    const reply = extractReply(text);
-    if (!reply) throw chatError("unclear");
+  async function askGuide(question) {
+    const userTurn = { role: "user", parts: [{ text: question }] };
+    const text = await requestGemini(history.concat(userTurn), INSTRUCTIONS, 60000);
+    const data = extractJson(text, function (item) {
+      return findPlace(item.placeId) && typeof item.answer === "string" && item.answer.trim();
+    });
+    if (!data) throw chatError("unclear");
+    const reply = { placeId: data.placeId, answer: data.answer.trim() };
 
     history.push(userTurn, { role: "model", parts: [{ text: JSON.stringify(reply) }] });
     return reply;
   }
+
+  const CHAT_KEY_REJECTED = "Google דחתה את המפתח לצ'אט. בדקו שהעתקתם את כולו, או הביאו מפתח חדש.";
 
   const ERROR_MESSAGES = {
     offline: NO_INTERNET,
@@ -511,11 +543,210 @@
       if (!error.type) console.error(error);
       answer.textContent = previousAnswer;
       setText($("chatError"), ERROR_MESSAGES[error.type] || ERROR_MESSAGES.other);
-      if (error.type === "key") {
-        openSetup("chat", "Google דחתה את המפתח לצ'אט. בדקו שהעתקתם את כולו, או הביאו מפתח חדש.");
-      }
+      if (error.type === "key") openSetup("chat", CHAT_KEY_REJECTED);
     } finally {
       answer.classList.remove("waiting");
+      button.disabled = false;
+    }
+  });
+
+  /* ---------- תכנון טיול ---------- */
+
+  const PLAN_INSTRUCTIONS = [
+    "אתה מתכנן טיולים בטוקיו. בנה לו\"ז לפי שעות, אך ורק מהמקומות שברשימה.",
+    "החזר רק JSON, בלי שום טקסט נוסף, במבנה הזה:",
+    '{"days": [{"stops": [{"start": "09:30", "end": "11:00", "placeId": "ה-id של המקום מהרשימה", "reason": "משפט אחד בעברית"}]}]}',
+    "כללים:",
+    "- מספר הימים ב-days הוא בדיוק המספר שהתבקש.",
+    "- בכל יום 2 עד 4 עצירות.",
+    "- אסור שמקום יופיע יותר מפעם אחת בכל התוכנית, גם לא בימים שונים.",
+    "- השעות בפורמט HH:MM של 24 שעות, לפי הסדר ובלי חפיפה. כל עצירה מסתיימת באותו יום, לא אחרי 23:59.",
+    "- קבץ לכל יום מקומות קרובים לפי הקואורדינטות, והשאר זמן מעבר סביר ביניהם.",
+    "- ברים ומועדונים רק בערב. אם מגיעים ילדים, בלי ברים ומועדונים, והעדף מקומות עם goodForKids.",
+    "- התקציב משפיע רק על בחירת המקומות, לפי התיאור שלהם: בתקציב נמוך הימנע ממקומות יוקרתיים, בתקציב גבוה אפשר לשלב אותם.",
+    "- reason הוא משפט קצר אחד בעברית שמסביר למה המקום נבחר עבור המטיילים האלה.",
+    "- אל תמציא ואל תזכיר מחירים או שעות פתיחה.",
+    "רשימת המקומות:",
+    PLACES_JSON
+  ].join("\n");
+
+  const PLAN_ERRORS = {
+    unclear: "התוכנית שהתקבלה לא הייתה תקינה. לחצו שוב על \"בניית תוכנית\".",
+    timeout: "בניית התוכנית לקחה יותר מדי זמן. נסו שוב.",
+    key: "המפתח לצ'אט נדחה. צריך להחליף אותו כדי לתכנן טיול."
+  };
+
+  // "9:30" -> "09:30", או null אם זו לא שעה תקינה
+  function cleanTime(value) {
+    const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(value).trim());
+    return match ? match[1].padStart(2, "0") + ":" + match[2] : null;
+  }
+
+  // בודק את כל התוכנית. מחזיר מערך ימים נקי, או null אם משהו לא תקין
+  function checkPlan(data, dayCount) {
+    if (!data || data.days.length !== dayCount) return null;
+    const used = new Set();
+    const days = [];
+    for (const day of data.days) {
+      const stops = day && day.stops;
+      if (!Array.isArray(stops) || stops.length < 2 || stops.length > 4) return null;
+      let previousEnd = "00:00";
+      const cleanStops = [];
+      for (const stop of stops) {
+        if (!stop || !findPlace(stop.placeId) || used.has(stop.placeId)) return null;
+        const start = cleanTime(stop.start);
+        const end = cleanTime(stop.end);
+        if (!start || !end || start < previousEnd || end <= start) return null;
+        if (typeof stop.reason !== "string" || !stop.reason.trim()) return null;
+        used.add(stop.placeId);
+        previousEnd = end;
+        cleanStops.push({ start: start, end: end, placeId: stop.placeId, reason: stop.reason.trim() });
+      }
+      days.push(cleanStops);
+    }
+    return days;
+  }
+
+  async function requestPlan(answers) {
+    const text = await requestGemini([{ role: "user", parts: [{ text: [
+      "מספר ימים: " + answers.days,
+      "תקציב: " + answers.budget,
+      "מי מגיע: " + (answers.who || "לא צוין"),
+      "מה חשוב לנו: " + (answers.wishes || "לא צוין")
+    ].join("\n") }] }], PLAN_INSTRUCTIONS, 90000);
+    const data = extractJson(text, function (item) { return Array.isArray(item.days); });
+    const days = checkPlan(data, answers.days);
+    if (!days) {
+      console.error("תוכנית לא תקינה", text);
+      throw chatError("unclear");
+    }
+    return days;
+  }
+
+  function removePlanLine() {
+    if (planLine) planLine.setMap(null);
+    planLine = null;
+  }
+
+  // קו פשוט בין העצירות, והמפה מתמקמת כך שרואים את כולן
+  function drawPlanDay() {
+    removePlanLine();
+    if (!map) return;
+    const path = plan[planDay].map(function (stop) {
+      const place = findPlace(stop.placeId);
+      return { lat: place.lat, lng: place.lng };
+    });
+    planLine = new mapsLibrary.Polyline({
+      map: map, path: path, strokeColor: "#142c5c", strokeOpacity: 0.85, strokeWeight: 4, clickable: false
+    });
+    const lats = path.map(function (point) { return point.lat; });
+    const lngs = path.map(function (point) { return point.lng; });
+    const margin = 0.003; // שלא יתקרב יותר מדי כשהעצירות צמודות
+    map.fitBounds({
+      north: Math.max.apply(null, lats) + margin, south: Math.min.apply(null, lats) - margin,
+      east: Math.max.apply(null, lngs) + margin, west: Math.min.apply(null, lngs) - margin
+    }, { top: 60, bottom: 30, left: 60, right: 60 });
+  }
+
+  function deselect() {
+    selectedId = null;
+    if (infoWindow) infoWindow.close();
+  }
+
+  function updatePlanLayout() {
+    $("planToggle").setAttribute("aria-expanded", String(!$("planForm").hidden));
+    document.querySelector(".panel").classList.toggle("planning", Boolean(plan) || !$("planForm").hidden);
+  }
+
+  function showPlanDay(index) {
+    planDay = index;
+    deselect();
+
+    $("planDays").replaceChildren.apply($("planDays"), plan.map(function (stops, i) {
+      const button = element("button", "", "יום " + (i + 1));
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(i === index));
+      button.addEventListener("click", function () {
+        showPlanDay(i);
+        $("planDays").children[i].focus({ preventScroll: true });
+      });
+      return button;
+    }));
+
+    $("planStops").replaceChildren.apply($("planStops"), plan[index].map(function (stop, i) {
+      const place = findPlace(stop.placeId);
+      const item = element("li", place.category);
+      const button = element("button", "stop");
+      button.type = "button";
+      button.dataset.id = place.id;
+      const time = element("span", "time");
+      const hours = element("bdi", "", stop.start + "–" + stop.end);
+      hours.dir = "ltr";
+      time.append(hours);
+      const body = element("span");
+      body.append(time, element("span", "name", place.name), element("span", "reason", stop.reason));
+      button.append(element("span", "number", String(i + 1)), body);
+      button.addEventListener("click", function () { selectPlace(place.id, true); });
+      item.append(button);
+      return item;
+    }));
+
+    $("plan").hidden = false;
+    render();
+    drawPlanDay();
+  }
+
+  function clearPlan() {
+    plan = null;
+    planDay = 0;
+    removePlanLine();
+    deselect();
+    $("plan").hidden = true;
+    updatePlanLayout();
+    render();
+    if (map) {
+      map.setCenter(MAP_CENTER);
+      map.setZoom(defaultZoom());
+    }
+    $("planToggle").focus();
+  }
+
+  $("planToggle").addEventListener("click", function () {
+    if (!keys.chat) {
+      openSetup("chat", "כדי לתכנן טיול צריך מפתח לצ'אט. הביאו מפתח והדביקו אותו כאן.");
+      return;
+    }
+    $("planForm").hidden = !$("planForm").hidden;
+    updatePlanLayout();
+  });
+  $("planClear").addEventListener("click", clearPlan);
+
+  $("planForm").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    const button = $("planSubmit");
+    if (button.disabled) return;
+    const form = event.target;
+    setText($("planError"), "");
+    setText($("planStatus"), "בונים לכם תוכנית… זה יכול לקחת עד דקה.");
+    button.disabled = true;
+
+    try {
+      plan = await requestPlan({
+        days: Number(form.elements.days.value),
+        budget: form.elements.budget.value,
+        who: $("planWho").value.trim(),
+        wishes: $("planWishes").value.trim()
+      });
+      form.hidden = true;
+      updatePlanLayout();
+      showPlanDay(0);
+      $("plan").scrollIntoView({ block: "start" });
+    } catch (error) {
+      if (!error.type) console.error(error);
+      setText($("planError"), PLAN_ERRORS[error.type] || ERROR_MESSAGES[error.type] || ERROR_MESSAGES.other);
+      if (error.type === "key") openSetup("chat", CHAT_KEY_REJECTED);
+    } finally {
+      setText($("planStatus"), "");
       button.disabled = false;
     }
   });

@@ -104,6 +104,84 @@ input {
   border-radius: 8px;
 }
 
+/* תכנון טיול */
+.planner { display: grid; gap: 12px; }
+.plan-toggle {
+  padding: 9px 20px;
+  color: var(--navy);
+  background: #fff;
+  border: 2px solid var(--navy);
+  border-radius: 8px;
+  font-weight: 700;
+}
+.plan-toggle:hover, .plan-toggle[aria-expanded="true"] { background: #eef2f9; }
+.plan-form { display: grid; gap: 14px; padding: 14px; background: #eef2f9; border-radius: 8px; }
+.plan-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.plan-form legend { padding: 0 0 6px; color: var(--navy); font-weight: 700; }
+.plan-form small { color: var(--muted); font-size: 14px; font-weight: 400; }
+.choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.choices label { position: relative; cursor: pointer; }
+.choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.choices span {
+  display: block;
+  padding: 7px 4px;
+  color: var(--navy);
+  background: #fff;
+  border: 1px solid var(--navy);
+  border-radius: 8px;
+  font-weight: 600;
+  text-align: center;
+}
+.choices input:checked + span { color: #fff; background: var(--navy); }
+.choices input:focus-visible + span { outline: 3px solid var(--yellow); outline-offset: 2px; }
+
+.plan-status { display: flex; align-items: center; gap: 10px; color: var(--navy); font-weight: 600; }
+.plan-status::before {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 3px solid var(--line);
+  border-top-color: var(--navy);
+  border-radius: 50%;
+  animation: spin .9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .plan-status::before { animation-duration: 4s; } }
+
+.plan { display: grid; gap: 10px; justify-items: start; }
+.plan h2 { color: var(--navy); font-size: 20px; }
+.plan-stops { width: 100%; margin: 0; padding: 0; list-style: none; }
+.plan-stops li + li { border-top: 1px solid var(--line); }
+.stop {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  column-gap: 12px;
+  width: 100%;
+  padding: 10px;
+  color: var(--text);
+  text-align: start;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+}
+.stop:hover { background: #eef2f9; }
+.stop[aria-current="true"] { color: var(--navy-dark); background: var(--yellow); }
+.stop .number {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: #fff;
+  background: var(--category);
+  border-radius: 50%;
+  font-weight: 700;
+}
+.stop .time, .stop .name { display: block; font-weight: 700; }
+.stop .time { color: var(--muted); font-size: 14px; }
+.stop[aria-current="true"] .time { color: var(--navy-dark); }
+.stop .reason { display: block; font-size: 15px; overflow-wrap: anywhere; }
+
 .filters { display: flex; flex-wrap: wrap; gap: 6px; }
 .filters button {
   padding: 7px 10px;
@@ -195,6 +273,19 @@ footer { margin-top: auto; text-align: center; }
 }
 .sign.selected { --category: var(--yellow); color: var(--navy-dark); font-size: 15px; }
 
+/* עצירות בתוכנית: מספר לפני השם. שאר הסמנים חלשים יותר */
+.sign[data-step]::before {
+  content: attr(data-step);
+  display: inline-block;
+  min-width: 18px;
+  margin-inline-end: 6px;
+  color: var(--navy-dark);
+  background: #fff;
+  border-radius: 9px;
+  text-align: center;
+}
+.sign.faded { opacity: .4; }
+
 .info { max-width: 250px; color: var(--text); font: 15px/1.5 "Assistant", "Heebo", "Segoe UI", "Arial Hebrew", Arial, sans-serif; text-align: right; }
 .info strong { display: block; color: var(--navy); font-size: 18px; }
 .info .kids { margin-top: 6px; font-weight: 700; }
@@ -262,4 +353,6 @@ footer { margin-top: auto; text-align: center; }
 @media (min-width: 761px) and (min-height: 600px) {
   .panel > * { flex-shrink: 0; }
   .panel > .places { flex: 1 1 0; min-height: 180px; overflow-y: auto; }
+  /* כשהטופס או התוכנית פתוחים, כל העמודה נגללת יחד */
+  .panel.planning > .places { flex: none; overflow-y: visible; }
 }
