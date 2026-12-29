@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מדריך טיולים חכם לטוקיו</title>
+  <meta name="description" content="מפה ומדריך חכם שעוזרים לבחור לאן ללכת בטוקיו.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23142c5c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23ffc629'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <main class="panel">
+      <header>
+        <h1>מדריך טיולים חכם לטוקיו</h1>
+        <p class="lead">בחרו מקום או שאלו את המדריך, והמפה תגיע אליו.</p>
+      </header>
+
+      <div id="answer" class="answer" aria-live="polite">שלום! ספרו לי מה בא לכם לעשות בטוקיו, ואמצא לכם מקום.</div>
+
+      <form id="askForm" class="ask">
+        <input id="question" type="text" maxlength="500" autocomplete="off" enterkeyhint="send"
+               aria-label="שאלה למדריך" placeholder="למשל: לאן הולכים עם ילדים?">
+        <button id="askButton" type="submit" class="primary">שאלו</button>
+      </form>
+      <div id="chatMissing" class="notice" hidden>
+        <p>חסר המפתח לצ'אט, ולכן אי אפשר לשאול את המדריך.</p>
+        <button type="button" class="primary" data-open-setup="chat">הוספת מפתח לצ'אט</button>
+      </div>
+      <p id="chatError" class="error" role="alert" hidden></p>
+
+      <div id="filters" class="filters" role="group" aria-label="סינון מקומות">
+        <button type="button" data-filter="all" aria-pressed="true">הכול</button>
+        <button type="button" data-filter="food" aria-pressed="false">אוכל</button>
+        <button type="button" data-filter="beach" aria-pressed="false">חופים</button>
+        <button type="button" data-filter="culture" aria-pressed="false">תרבות</button>
+      </div>
+
+      <ul id="places" class="places" aria-label="רשימת המקומות"></ul>
+
+      <footer>
+        <button type="button" class="link" data-open-setup="any">החלפת מפתחות</button>
+      </footer>
+    </main>
+
+    <section class="map-area" aria-label="מפת טוקיו">
+      <div id="map"></div>
+      <div id="mapMessage" class="map-message">
+        <p id="mapMessageText">המפה נטענת…</p>
+        <button id="mapMessageButton" type="button" class="primary" hidden></button>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="setup" class="setup" aria-labelledby="setupTitle">
+    <form id="setupForm" class="setup-card" novalidate>
+      <h2 id="setupTitle">ברוכים הבאים</h2>
+      <p class="lead">מדביקים שני מפתחות ומתחילים</p>
+
+      <div class="field">
+        <label for="mapsKey">מפתח למפה</label>
+        <div class="field-row">
+          <input id="mapsKey" type="text" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="mapsKeyError">
+          <a class="get-key" href="https://developers.google.com/maps/demo-key" target="_blank" rel="noopener" aria-label="להביא מפתח למפה, נפתח בלשונית חדשה">להביא מפתח</a>
+        </div>
+        <p id="mapsKeyError" class="error" role="alert" hidden></p>
+      </div>
+
+      <div class="field">
+        <label for="chatKey">מפתח לצ'אט</label>
+        <div class="field-row">
+          <input id="chatKey" type="text" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="chatKeyError">
+          <a class="get-key" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" aria-label="להביא מפתח לצ'אט, נפתח בלשונית חדשה">להביא מפתח</a>
+        </div>
+        <p id="chatKeyError" class="error" role="alert" hidden></p>
+      </div>
+
+      <p id="setupError" class="error" role="alert" hidden></p>
+      <button type="submit" class="primary start">מתחילים</button>
+      <button id="setupCancel" type="button" class="link" hidden>חזרה בלי לשנות</button>
+      <p class="small">המפתחות נשמרים רק בדפדפן הזה.</p>
+    </form>
+  </dialog>
+
+  <script src="script.js"></script>
+</body>
+</html>
