@@ -58,6 +58,10 @@
   const BACKUP_MODEL = "gemini-3.5-flash-lite";
   const STORAGE = { maps: "tokyo-guide-maps-key", chat: "tokyo-guide-chat-key" };
 
+  const WEATHER_STORAGE = "tokyo-guide-weather";
+  const WEATHER_FRESH = 30 * 60 * 1000; // יש 100 בקשות ביום, אז מבקשים לכל היותר פעם בחצי שעה
+  const WEATHER_RETRY = 10 * 60 * 1000; // אחרי כישלון
+
   const NO_INTERNET = "אין חיבור לאינטרנט. בדקו את החיבור ונסו שוב.";
   // מה Google ענתה כשהיא סירבה, בכל מקום שמשתמש ב-Gemini
   const REFUSALS = {
@@ -151,6 +155,8 @@
       setText($("setupError"), STORAGE_BLOCKED);
       return;
     }
+    // מפתח חדש למפה: אפשר לנסות שוב מיד את מזג האוויר
+    if (values.maps !== keys.maps) localStorage.removeItem(WEATHER_STORAGE);
     location.reload();
   });
 
@@ -415,29 +421,146 @@
     document.head.append(script);
   }
 
+  /* ---------- מזג האוויר והשעה ---------- */
+
+  let weather = null;        // null כשאין נתונים
+  let weatherRecord = null;  // { at, data }, כש-data הוא null אם הבקשה נכשלה
+  let weatherRequest = null; // בקשה שכבר בדרך, כדי לא לשלוח שתיים
+  try { weatherRecord = JSON.parse(localStorage.getItem(WEATHER_STORAGE)); } catch (e) { /* אין נתונים שמורים */ }
+
+  function tokyoTime() {
+    return new Intl.DateTimeFormat("he-IL", {
+      timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    }).format(new Date());
+  }
+
+  function isRecordValid(record) {
+    if (!record || typeof record.at !== "number") return false;
+    const age = Date.now() - record.at;
+    return age >= 0 && age < (record.data ? WEATHER_FRESH : WEATHER_RETRY);
+  }
+
+  async function fetchWeather() {
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, 8000);
+    try {
+      const response = await fetch("https://weather.googleapis.com/v1/currentConditions:lookup?" + new URLSearchParams({
+        key: keys.maps, "location.latitude": MAP_CENTER.lat, "location.longitude": MAP_CENTER.lng, languageCode: "he"
+      }), { signal: controller.signal });
+      if (!response.ok) throw new Error("Weather " + response.status + " " + await response.text());
+      const body = await response.json();
+      const rain = body.precipitation && body.precipitation.probability;
+      return {
+        degrees: Math.round(body.temperature.degrees || 0),
+        type: body.weatherCondition.type || "",
+        sky: body.weatherCondition.description.text,
+        rainChance: (rain && rain.percent) || 0,
+        wind: Math.round((body.wind && body.wind.speed && body.wind.speed.value) || 0),
+        daytime: body.isDaytime === true
+      };
+    } catch (error) {
+      console.error(error); // לא מפתח שנדחה: המדריך והמפה ממשיכים כרגיל
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // מעדכן את weather, ושולח בקשה רק אם מה ששמור כבר ישן
+  function updateWeather() {
+    if (!keys.maps) return Promise.resolve();
+    if (isRecordValid(weatherRecord)) {
+      weather = weatherRecord.data;
+      renderWeather();
+      return Promise.resolve();
+    }
+    if (!weatherRequest) {
+      weatherRequest = fetchWeather().then(function (data) {
+        weatherRequest = null;
+        weather = data;
+        weatherRecord = { at: Date.now(), data: data };
+        try { localStorage.setItem(WEATHER_STORAGE, JSON.stringify(weatherRecord)); } catch (e) { /* יישמר רק עד הרענון */ }
+        renderWeather();
+      });
+      renderWeather();
+    }
+    return weatherRequest;
+  }
+
+  // למה לא ים עכשיו. רשימה ריקה כשאפשר
+  function beachProblems() {
+    const problems = [];
+    if ($("rainSwitch").checked) problems.push("גשם (הדמיה)");
+    else if (weather && /RAIN|SHOWER|THUNDER|HAIL|SLEET|SNOW/.test(weather.type)) problems.push(weather.sky);
+    else if (weather && weather.rainChance >= 50) problems.push("סיכוי של " + weather.rainChance + "% לגשם");
+    if (weather && weather.wind >= 30) problems.push("רוח חזקה");
+    if (weather && !weather.daytime) problems.push("חושך");
+    return problems;
+  }
+
+  function renderWeather() {
+    const now = $("weatherNow");
+    const loading = Boolean(weatherRequest);
+    now.classList.toggle("loading", loading);
+    if (loading) now.textContent = "טוען מזג אוויר…";
+    else if (weather) {
+      const degrees = element("b", "", weather.degrees + "°");
+      degrees.dir = "ltr";
+      now.replaceChildren(degrees, element("span", "", weather.sky));
+    } else {
+      now.textContent = keys.maps ? "מזג האוויר לא נטען. המדריך עונה בלעדיו." : "אין מזג אוויר בלי המפתח למפה.";
+    }
+    $("weatherSource").hidden = loading || !weather;
+    const problems = keys.chat ? beachProblems() : [];
+    setText($("weatherEffect"), problems.length ? "המדריך לא שולח עכשיו לים: " + problems.join(", ") : "");
+  }
+
+  function tick() {
+    $("clock").textContent = tokyoTime();
+    if (!document.hidden) updateWeather();
+  }
+
   /* ---------- הצ'אט ---------- */
 
   const history = []; // השיחה עד עכשיו, בפורמט של Gemini
 
-  const PLACES_JSON = JSON.stringify(PLACES.map(function (place) {
-    return {
-      id: place.id, name: place.name, english: place.english, category: CATEGORY_NAMES[place.category],
-      subcategory: SUB_NAMES[place.sub],
-      lat: place.lat, lng: place.lng, description: place.text, goodForKids: place.kids
-    };
-  }));
+  function placesJson(places) {
+    return JSON.stringify(places.map(function (place) {
+      return {
+        id: place.id, name: place.name, english: place.english, category: CATEGORY_NAMES[place.category],
+        subcategory: SUB_NAMES[place.sub],
+        lat: place.lat, lng: place.lng, description: place.text, goodForKids: place.kids
+      };
+    }));
+  }
+  const PLACES_JSON = placesJson(PLACES);
 
   const INSTRUCTIONS = [
     "אתה מדריך טיולים ידידותי בטוקיו.",
     "לכל שאלה בחר מקום אחד בלבד מהרשימה, זה שהכי מתאים לשאלה ולהמשך השיחה.",
     "החזר רק JSON, בלי שום טקסט נוסף, במבנה הזה:",
-    '{"placeId": "ה-id של המקום מהרשימה", "answer": "תשובה בעברית, משפט או שניים"}',
+    '{"placeId": "ה-id של המקום מהרשימה", "answer": "תשובה בעברית, עד שלושה משפטים קצרים"}',
     "אם השאלה לא קשורה לטיול, ענה בנימוס ובכל זאת הצע מקום מתאים מהרשימה.",
     "אל תציע ברים או מועדונים כשמטיילים עם ילדים.",
-    "אל תמציא שעות פתיחה או מחירים. אין לך מידע על מזג האוויר עכשיו.",
-    "רשימת המקומות:",
-    PLACES_JSON
+    "אל תמציא שעות פתיחה או מחירים.",
+    "לכל שאלה מצורפים השעה ומזג האוויר בטוקיו. התחשב בהם, והסבר בתשובה בקצרה איך הם השפיעו על הבחירה.",
+    "קבע לפי התנאים שמצורפים לשאלה האחרונה, גם אם בתשובות קודמות התנאים היו אחרים.",
+    "בגשם העדף מקום מקורה. אם זו הדמיה של גשם, אמור 'אם יורד גשם' ולא שיורד גשם עכשיו.",
+    "אם כתוב שאין נתוני מזג אוויר, אל תמציא אותם. אם לפי השעה כבר חשוך, אל תבחר חוף.",
+    "אם כתוב שלא שולחים לים, החופים הוסרו מהרשימה. אם ביקשו חוף, הסבר למה לא עכשיו והצע מקום אחר מהרשימה."
   ].join("\n");
+
+  // מה שהמדריך צריך לדעת על הרגע הזה, נשלח יחד עם השאלה
+  function describeConditions(problems) {
+    const lines = ["השעה בטוקיו: " + tokyoTime() + "."];
+    if (weather) {
+      lines.push("מזג האוויר עכשיו: " + weather.degrees + " מעלות, " + weather.sky + ", סיכוי לגשם " + weather.rainChance +
+        "%, רוח " + weather.wind + " קמ\"ש, " + (weather.daytime ? "אור יום" : "חושך") + ".");
+    } else lines.push("אין נתוני מזג אוויר כרגע.");
+    if ($("rainSwitch").checked) lines.push("הדמיה: המשתמש רוצה לדעת מה ההמלצה אם יורד גשם. ענה כאילו יורד גשם.");
+    if (problems.length) lines.push("לא שולחים לים עכשיו. הסיבה: " + problems.join(", ") + ".");
+    return lines.join("\n");
+  }
 
   function chatError(type) {
     const error = new Error(type);
@@ -528,9 +651,14 @@
 
   async function askGuide(question) {
     const userTurn = { role: "user", parts: [{ text: question }] };
-    const text = await requestGemini(history.concat(userTurn), INSTRUCTIONS, 30000, true);
+    await updateWeather();
+    const problems = beachProblems();
+    const allowed = PLACES.filter(function (place) { return !problems.length || place.category !== "beach"; });
+    const askTurn = { role: "user", parts: [{ text: describeConditions(problems) }, { text: "השאלה: " + question }] };
+    const text = await requestGemini(history.concat(askTurn),
+      INSTRUCTIONS + "\nרשימת המקומות:\n" + placesJson(allowed), 30000, true);
     const data = extractJson(text, function (item) {
-      return findPlace(item.placeId) && typeof item.answer === "string" && item.answer.trim();
+      return allowed.includes(findPlace(item.placeId)) && typeof item.answer === "string" && item.answer.trim();
     });
     if (!data) throw chatError("unclear");
     const reply = { placeId: data.placeId, answer: data.answer.trim() };
@@ -554,6 +682,8 @@
     other: "משהו השתבש אצל המדריך. נסו שוב בעוד רגע."
   };
 
+  let lastQuestion = "";
+
   // שולח את מה שכתוב בשורת השאלה. מחזיר את התשובה, או null אם לא הייתה
   async function submitQuestion() {
     const input = $("question");
@@ -567,7 +697,10 @@
       return null;
     }
 
+    lastQuestion = question;
     const previousAnswer = answer.textContent;
+    setText($("rainHint"), "");
+    $("rainSwitch").disabled = true;
     setText($("chatError"), "");
     button.disabled = true;
     $("micButton").disabled = true;
@@ -592,6 +725,7 @@
       answer.classList.remove("waiting");
       button.disabled = false;
       $("micButton").disabled = false;
+      $("rainSwitch").disabled = false;
     }
   }
 
@@ -600,6 +734,14 @@
     if ($("askButton").disabled) return;
     stopVoice(); // שאלה בכתב מקבלת תשובה בכתב
     submitQuestion();
+  });
+
+  $("rainSwitch").addEventListener("change", function () {
+    renderWeather();
+    const input = $("question");
+    // שאלה חדשה שכבר התחילו לכתוב לא נמחקת
+    if (lastQuestion && !input.value.trim()) input.value = lastQuestion;
+    setText($("rainHint"), input.value.trim() ? "לחצו \"שאלו\" כדי לראות אם ההמלצה משתנה." : "עכשיו שאלו שאלה.");
   });
 
   /* ---------- שאלה ותשובה בקול ---------- */
@@ -1332,10 +1474,15 @@
 
   if (!keys.chat) {
     $("askForm").hidden = true;
+    $("rainRow").hidden = true;
     $("chatMissing").hidden = false;
     $("answer").textContent = "בינתיים אפשר לבחור מקום מהרשימה.";
   }
   render();
+  renderWeather();
+  tick();
+  setInterval(tick, 10000);
+  document.addEventListener("visibilitychange", tick);
   loadMap();
   if (!keys.maps && !keys.chat) openSetup();
 })();

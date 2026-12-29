@@ -84,6 +84,66 @@ input {
 .primary:hover { background: var(--navy-dark); }
 .primary:disabled { opacity: .55; cursor: wait; }
 
+/* מזג האוויר והשעה, תמיד בראש העמודה */
+.weather {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 14px;
+  color: #fff;
+  background: var(--navy);
+  border-radius: 8px;
+}
+.weather-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.weather-now { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; min-width: 0; }
+.weather-now b { font-size: 24px; line-height: 1.2; }
+.weather-now.loading::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border: 3px solid rgb(255 255 255 / 35%);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin .9s linear infinite;
+}
+.clock { flex: none; }
+.clock time { font-size: 20px; font-weight: 700; }
+.weather-effect { color: var(--yellow); font-size: 15px; font-weight: 600; }
+.weather-source { color: #c6d0e4; font-size: 12px; }
+
+/* מתג "מה אם יורד גשם?" */
+.rain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.switch { display: inline-flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; font-weight: 600; }
+.switch input {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  background: #7c879d;
+  border: 0;
+  border-radius: 12px;
+  cursor: inherit;
+  transition: background .15s;
+}
+.switch input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  inset-inline-start: 3px;
+  width: 18px;
+  height: 18px;
+  background: #fff;
+  border-radius: 50%;
+  transition: inset-inline-start .15s;
+}
+.switch input:checked { background: var(--culture); }
+.switch input:checked::after { inset-inline-start: 23px; }
+.switch:has(input:disabled) { opacity: .55; cursor: wait; }
+.rain-hint { color: var(--muted); font-size: 15px; }
+
 /* שאלה בקול */
 .mic {
   flex: none;

@@ -11,6 +11,15 @@
 <body>
   <div class="app">
     <main class="panel">
+      <section class="weather" aria-label="מזג האוויר והשעה בטוקיו">
+        <div class="weather-row">
+          <span id="weatherNow" class="weather-now loading" role="status">טוען מזג אוויר…</span>
+          <span class="clock"><time id="clock" dir="ltr"></time> בטוקיו</span>
+        </div>
+        <p id="weatherEffect" class="weather-effect" hidden></p>
+        <p id="weatherSource" class="weather-source" hidden>מקור: כולל נתוני מזג אוויר מ-Google</p>
+      </section>
+
       <header>
         <h1>מדריך טיולים חכם לטוקיו</h1>
         <p class="lead">בחרו מקום או שאלו את המדריך, והמפה תגיע אליו.</p>
@@ -27,6 +36,10 @@
         </button>
         <button id="askButton" type="submit" class="primary">שאלו</button>
       </form>
+      <div id="rainRow" class="rain">
+        <label class="switch"><input id="rainSwitch" type="checkbox" role="switch"><span>מה אם יורד גשם?</span></label>
+        <p id="rainHint" class="rain-hint" role="status" hidden></p>
+      </div>
       <p id="voiceStatus" class="voice-status" role="status" hidden></p>
       <p id="heard" class="heard" hidden></p>
       <p id="voiceNote" class="voice-note" role="alert" hidden></p>
