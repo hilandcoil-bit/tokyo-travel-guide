@@ -105,6 +105,20 @@
         </div>
       </section>
 
+      <section id="route" class="route" aria-label="המסלול שלי" hidden>
+        <div class="route-head">
+          <h2>המסלול שלי</h2>
+          <button id="routeClear" type="button" class="link">ניקוי המסלול</button>
+        </div>
+        <p id="routeTotal" class="route-total" role="status" hidden></p>
+        <p id="routeError" class="error" role="alert" hidden></p>
+        <ol id="routeStops" class="route-stops"></ol>
+        <p id="routeWarning" class="route-note" hidden>ייתכן שבחלק מהדרך אין מדרכה או שביל מסודר.</p>
+        <p id="routeHint" class="route-note" hidden></p>
+        <p id="routeStatus" class="plan-status" role="status" hidden></p>
+        <button id="routeSubmit" type="button" class="primary">חישוב מסלול</button>
+      </section>
+
       <div id="filters" class="filters" role="group" aria-label="סינון מקומות">
         <button type="button" data-filter="all" aria-pressed="true">הכול</button>
         <button type="button" data-filter="food" aria-pressed="false">אוכל</button>

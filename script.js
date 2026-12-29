@@ -184,6 +184,9 @@
   let plan = null;     // מערך ימים, ובכל יום מערך עצירות
   let planDay = 0;
   let planLine = null;
+  let routeStops = [];   // מזהי העצירות, לפי סדר הבחירה
+  let route = null;      // המסלול שחושב: { order, legs, meters, seconds, path, estimated }
+  let routeLine = null;
   let photoPlace = null;  // מקום שזוהה בתמונה ואינו ברשימה
   let photoMarker = null;
   const markers = {}; // id -> { marker, sign }
@@ -204,8 +207,9 @@
     return place.category === filter && (subFilter === "all" || place.sub === subFilter);
   }
 
-  // מספר העצירה ביום המוצג, או 0 אם המקום לא ביום הזה
+  // מספר העצירה במסלול או ביום המוצג, או 0 אם המקום לא שם
   function stepOf(place) {
+    if (route) return route.order.indexOf(place.id) + 1;
     if (!plan) return 0;
     return plan[planDay].findIndex(function (stop) { return stop.placeId === place.id; }) + 1;
   }
@@ -229,7 +233,10 @@
     // הפרטים מופיעים ברשימה רק כשאין מפה שתציג חלונית
     const details = element("p", "place-details", place.text + " " + kidsText(place) + ".");
     details.hidden = true;
-    item.append(button, details);
+    const add = element("button", "route-add");
+    add.type = "button";
+    add.addEventListener("click", function () { toggleRouteStop(place.id, add); });
+    item.append(button, add, details);
     $("places").append(item);
   });
 
@@ -256,7 +263,7 @@
       const target = isVisible(place) || step ? map : null;
       if (entry.marker.map !== target) entry.marker.map = target;
       entry.sign.classList.toggle("selected", selected);
-      entry.sign.classList.toggle("faded", Boolean(plan) && !step && !selected);
+      entry.sign.classList.toggle("faded", Boolean(plan || route) && !step && !selected);
       if (step) entry.sign.dataset.step = step;
       else delete entry.sign.dataset.step;
       entry.marker.title = step ? step + ". " + place.name : place.name;
@@ -398,6 +405,7 @@
       $("mapMessage").hidden = true;
       render();
       if (plan) drawPlanDay();
+      if (route) drawRoute();
       if (photoPlace) drawPhotoPlace();
       // אם כבר נבחר מקום בזמן שהמפה נטענה
       if (selectedId) showOnMap(findPlace(selectedId));
@@ -1083,7 +1091,7 @@
   // קו פשוט בין העצירות, והמפה מתמקמת כך שרואים את כולן
   function drawPlanDay() {
     removePlanLine();
-    if (!map) return;
+    if (!map || route) return; // כשמוצג מסלול הליכה, הוא מחליף את קו התוכנית
     const path = plan[planDay].map(function (stop) {
       const place = findPlace(stop.placeId);
       return { lat: place.lat, lng: place.lng };
@@ -1091,6 +1099,10 @@
     planLine = new mapsLibrary.Polyline({
       map: map, path: path, strokeColor: "#142c5c", strokeOpacity: 0.85, strokeWeight: 4, clickable: false
     });
+    fitPoints(path);
+  }
+
+  function fitPoints(path) {
     const lats = path.map(function (point) { return point.lat; });
     const lngs = path.map(function (point) { return point.lng; });
     const margin = 0.003; // שלא יתקרב יותר מדי כשהעצירות צמודות
@@ -1107,11 +1119,13 @@
 
   function updatePlanLayout() {
     $("planToggle").setAttribute("aria-expanded", String(!$("planForm").hidden));
-    document.querySelector(".panel").classList.toggle("planning", Boolean(plan) || !$("planForm").hidden || !$("photo").hidden);
+    document.querySelector(".panel").classList.toggle("planning", Boolean(plan) || !$("planForm").hidden || !$("photo").hidden || Boolean(route));
   }
 
   function showPlanDay(index) {
     planDay = index;
+    discardRoute(); // על המפה מוצגים או היום בתוכנית או מסלול ההליכה
+    renderRoute();
     deselect();
 
     $("planDays").replaceChildren.apply($("planDays"), plan.map(function (stops, i) {
@@ -1148,6 +1162,12 @@
     drawPlanDay();
   }
 
+  function resetMapView() {
+    if (!map) return;
+    map.setCenter(MAP_CENTER);
+    map.setZoom(defaultZoom());
+  }
+
   function clearPlan() {
     plan = null;
     planDay = 0;
@@ -1156,10 +1176,7 @@
     $("plan").hidden = true;
     updatePlanLayout();
     render();
-    if (map) {
-      map.setCenter(MAP_CENTER);
-      map.setZoom(defaultZoom());
-    }
+    if (!route) resetMapView();
     $("planToggle").focus();
   }
 
@@ -1201,6 +1218,254 @@
       setText($("planStatus"), "");
       button.disabled = false;
     }
+  });
+
+  /* ---------- מסלול הליכה ---------- */
+
+  const ROUTE_MIN = 2;
+  const ROUTE_MAX = 5;
+  const ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
+  const ROUTE_FIELDS = "routes.legs.distanceMeters,routes.legs.duration,routes.distanceMeters,routes.duration,routes.polyline.geoJsonLinestring";
+  const ROUTE_ESTIMATE = " זו הערכה בלבד: הסדר והמרחקים הם בקו אווירי, ולא לפי הרחובות.";
+
+  let routeRun = 0; // מונע מתשובה ישנה להופיע אחרי שהעצירות השתנו
+
+  // מרחק אווירי במטרים
+  function airDistance(a, b) {
+    const rad = Math.PI / 180;
+    const h = Math.pow(Math.sin((b.lat - a.lat) * rad / 2), 2) +
+      Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.pow(Math.sin((b.lng - a.lng) * rad / 2), 2);
+    return 2 * 6371000 * Math.asin(Math.sqrt(h));
+  }
+
+  // בודק את כל הסדרים האפשריים. הראשונה קבועה, ולא חוזרים אליה בסוף
+  function shortestOrder(ids) {
+    let best = null;
+    let bestLength = Infinity;
+    (function visit(order, rest, length) {
+      if (length >= bestLength) return;
+      if (!rest.length) { best = order; bestLength = length; return; }
+      const last = findPlace(order[order.length - 1]);
+      rest.forEach(function (id) {
+        visit(order.concat(id), rest.filter(function (other) { return other !== id; }), length + airDistance(last, findPlace(id)));
+      });
+    })([ids[0]], ids.slice(1), 0);
+    return best;
+  }
+
+  function formatDistance(meters) {
+    if (meters < 995) return Math.round(meters / 10) * 10 + " מ'";
+    return (meters / 1000).toFixed(1) + " ק\"מ";
+  }
+
+  function formatDuration(seconds) {
+    const total = Math.max(1, Math.round(seconds / 60));
+    const hours = Math.floor(total / 60);
+    const minutes = total % 60;
+    if (!hours) return minutes === 1 ? "דקה" : minutes + " דק'";
+    const text = hours === 1 ? "שעה" : hours === 2 ? "שעתיים" : hours + " שעות";
+    return minutes ? text + " ו-" + minutes + " דק'" : text;
+  }
+
+  function describeLeg(leg) {
+    return formatDistance(leg.meters) + (route.estimated ? " בקו אווירי" : " · " + formatDuration(leg.seconds));
+  }
+
+  async function requestRoute(order) {
+    const points = order.map(function (id) {
+      const place = findPlace(id);
+      return { location: { latLng: { latitude: place.lat, longitude: place.lng } } };
+    });
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, 15000);
+    try {
+      const response = await fetch(ROUTES_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Goog-Api-Key": keys.maps, "X-Goog-FieldMask": ROUTE_FIELDS },
+        body: JSON.stringify({
+          origin: points[0],
+          destination: points[points.length - 1],
+          intermediates: points.slice(1, -1),
+          travelMode: "WALK",
+          polylineEncoding: "GEO_JSON_LINESTRING",
+          languageCode: "he"
+        }),
+        signal: controller.signal
+      });
+      if (!response.ok) {
+        console.error("Routes", response.status, await response.text());
+        throw chatError(response.status === 429 ? "quota" : "refused");
+      }
+      const found = ((await response.json()).routes || [])[0];
+      if (!found) throw chatError("none");
+      const legs = found.legs.map(function (leg) {
+        return { meters: leg.distanceMeters || 0, seconds: parseFloat(leg.duration || "0") };
+      });
+      const path = found.polyline.geoJsonLinestring.coordinates.map(function (point) {
+        return { lat: point[1], lng: point[0] }; // Google שולחת קודם קו אורך ואז קו רוחב
+      });
+      const result = {
+        order: order, legs: legs, path: path, estimated: false,
+        meters: found.distanceMeters || 0, seconds: parseFloat(found.duration || "0")
+      };
+      const numbers = legs.concat(result).every(function (part) { return isFinite(part.meters) && isFinite(part.seconds); });
+      if (legs.length !== order.length - 1 || path.length < 2 || !numbers) throw chatError("none");
+      return result;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const ROUTE_ERRORS = {
+    noKey: "חסר המפתח למפה, ולכן אי אפשר לחשב מסלול ברחובות.",
+    offline: "אין חיבור לאינטרנט, ולכן אי אפשר לחשב מסלול ברחובות.",
+    quota: "נשלחו יותר מדי בקשות או שנגמרה המכסה היומית של המפתח למפה.",
+    none: "Google לא מצאה מסלול הליכה בין העצירות האלה.",
+    refused: "Google לא אישרה את חישוב המסלול. ייתכן שהמפתח למפה לא כולל את השירות הזה.",
+    other: "לא הצלחנו לקבל מסלול מ-Google."
+  };
+
+  function estimateRoute(order) {
+    const path = order.map(function (id) {
+      const place = findPlace(id);
+      return { lat: place.lat, lng: place.lng };
+    });
+    const legs = path.slice(1).map(function (point, i) { return { meters: airDistance(path[i], point) }; });
+    return {
+      order: order, legs: legs, path: path, estimated: true,
+      meters: legs.reduce(function (sum, leg) { return sum + leg.meters; }, 0)
+    };
+  }
+
+  function removeRouteLine() {
+    if (routeLine) routeLine.setMap(null);
+    routeLine = null;
+  }
+
+  function drawRoute() {
+    removeRouteLine();
+    if (!map) return;
+    removePlanLine();
+    const options = { map: map, path: route.path, strokeColor: "#2563c9", strokeOpacity: 0.9, strokeWeight: 5, clickable: false };
+    if (route.estimated) { // קו מקווקו, כדי שלא ייראה כמו מסלול אמיתי
+      options.strokeOpacity = 0;
+      options.icons = [{ icon: { path: "M 0,-1 0,1", strokeOpacity: 0.9, strokeColor: "#2563c9", scale: 3 }, offset: "0", repeat: "14px" }];
+    }
+    routeLine = new mapsLibrary.Polyline(options);
+    fitPoints(route.path.concat(route.order.map(findPlace)));
+  }
+
+  // מוחק את החישוב אבל משאיר את העצירות שנבחרו
+  function discardRoute() {
+    routeRun += 1;
+    route = null;
+    removeRouteLine();
+    setText($("routeError"), "");
+    setText($("routeStatus"), "");
+    updatePlanLayout();
+  }
+
+  function renderRoute() {
+    const full = routeStops.length >= ROUTE_MAX;
+    const loading = !$("routeStatus").hidden;
+    document.querySelectorAll("#places li").forEach(function (item) {
+      const button = item.querySelector(".route-add");
+      const added = routeStops.includes(item.dataset.id);
+      button.textContent = added ? "✓ במסלול" : "הוספה למסלול";
+      button.setAttribute("aria-pressed", String(added));
+      button.setAttribute("aria-label", "הוספה למסלול: " + findPlace(item.dataset.id).name);
+      button.disabled = full && !added;
+    });
+
+    $("route").hidden = !routeStops.length;
+    const order = route ? route.order : routeStops;
+    $("routeStops").replaceChildren.apply($("routeStops"), order.map(function (id, i) {
+      const place = findPlace(id);
+      const item = element("li", place.category);
+      const row = element("div", "route-stop");
+      const name = element("button", "route-name", place.name);
+      name.type = "button";
+      if (i === 0) name.append(element("small", "", " (התחלה)"));
+      name.addEventListener("click", function () { selectPlace(id, true); });
+      const remove = element("button", "route-remove", "×");
+      remove.type = "button";
+      remove.title = "הסרה מהמסלול";
+      remove.setAttribute("aria-label", "הסרה מהמסלול: " + place.name);
+      remove.addEventListener("click", function () { toggleRouteStop(id); });
+      row.append(element("span", "number", String(i + 1)), name, remove);
+      item.append(row);
+      if (route && route.legs[i]) item.append(element("p", "route-leg", describeLeg(route.legs[i])));
+      return item;
+    }));
+
+    setText($("routeTotal"), route ? "סך הכול: " + describeLeg(route) : "");
+    $("routeWarning").hidden = !route || route.estimated;
+    let hint = "";
+    if (routeStops.length < ROUTE_MIN) hint = "בחרו מהרשימה עוד עצירה אחת לפחות.";
+    else if (full && !route) hint = "הגעתם ל-" + ROUTE_MAX + " עצירות, וזה המקסימום.";
+    setText($("routeHint"), hint);
+    $("routeSubmit").disabled = loading || routeStops.length < ROUTE_MIN;
+    $("routeSubmit").hidden = Boolean(route) && !route.estimated;
+  }
+
+  // anchor: הכפתור שנלחץ ברשימה. הוא נשאר באותו מקום על המסך גם כשהמסלול שמעליו גדל
+  function toggleRouteStop(id, anchor) {
+    const before = anchor ? anchor.getBoundingClientRect().top : 0;
+    const hadRoute = Boolean(route);
+    if (routeStops.includes(id)) routeStops = routeStops.filter(function (other) { return other !== id; });
+    else if (routeStops.length < ROUTE_MAX) routeStops = routeStops.concat(id);
+    discardRoute();
+    renderRoute();
+    render();
+    if (hadRoute && plan) drawPlanDay();
+    if (!anchor) return;
+    [$("places"), document.querySelector(".panel")].forEach(function (box) {
+      box.scrollTop += anchor.getBoundingClientRect().top - before;
+    });
+  }
+
+  $("routeClear").addEventListener("click", function () {
+    const hadRoute = Boolean(route);
+    routeStops = [];
+    discardRoute();
+    renderRoute();
+    if (hadRoute) {
+      deselect();
+      if (plan) drawPlanDay();
+      else resetMapView();
+    }
+    render();
+  });
+
+  $("routeSubmit").addEventListener("click", async function () {
+    if ($("routeSubmit").disabled) return;
+    discardRoute();
+    const run = routeRun;
+    const order = shortestOrder(routeStops);
+    setText($("routeStatus"), "מחשבים מסלול הליכה…");
+    renderRoute();
+
+    let result;
+    let problem = "";
+    try {
+      if (!keys.maps) throw chatError("noKey");
+      result = await requestRoute(order);
+    } catch (error) {
+      if (!error.type) console.error(error);
+      problem = ROUTE_ERRORS[navigator.onLine === false ? "offline" : error.type] || ROUTE_ERRORS.other;
+      result = estimateRoute(order);
+    }
+    if (run !== routeRun) return;
+
+    route = result;
+    setText($("routeStatus"), "");
+    setText($("routeError"), problem ? problem + ROUTE_ESTIMATE : "");
+    deselect();
+    updatePlanLayout();
+    renderRoute();
+    render();
+    drawRoute();
+    $("route").scrollIntoView({ block: "start" });
   });
 
   /* ---------- זיהוי מתמונה ---------- */
@@ -1479,6 +1744,7 @@
     $("answer").textContent = "בינתיים אפשר לבחור מקום מהרשימה.";
   }
   render();
+  renderRoute();
   renderWeather();
   tick();
   setInterval(tick, 10000);
