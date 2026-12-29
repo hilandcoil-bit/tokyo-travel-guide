@@ -3,33 +3,35 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>מדריך טיולים חכם לטוקיו</title>
-  <meta name="description" content="מפה ומדריך חכם שעוזרים לבחור לאן ללכת בטוקיו.">
+  <title>מדריך טיולים חכם</title>
+  <meta name="description" content="מפה ומדריך חכם שעוזרים לבחור עיר ומקום לטיול.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23142c5c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23ffc629'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="app">
     <main class="panel">
-      <section class="weather" aria-label="מזג האוויר והשעה בטוקיו">
+      <section class="weather" aria-label="מזג האוויר והשעה בעיר">
         <div class="weather-row">
           <span id="weatherNow" class="weather-now loading" role="status">טוען מזג אוויר…</span>
-          <span class="clock"><time id="clock" dir="ltr"></time> בטוקיו</span>
+          <span class="clock"><time id="clock" dir="ltr"></time> <span id="clockCity"></span></span>
         </div>
         <p id="weatherEffect" class="weather-effect" hidden></p>
         <p id="weatherSource" class="weather-source" hidden>מקור: כולל נתוני מזג אוויר מ-Google</p>
       </section>
 
       <header>
-        <h1>מדריך טיולים חכם לטוקיו</h1>
-        <p class="lead">בחרו מקום או שאלו את המדריך, והמפה תגיע אליו.</p>
+        <h1>מדריך טיולים חכם</h1>
+        <p class="lead">בחרו עיר ומקום או שאלו את המדריך, והמפה תגיע לשם.</p>
       </header>
 
-      <div id="answer" class="answer" aria-live="polite">שלום! ספרו לי מה בא לכם לעשות בטוקיו, ואמצא לכם מקום.</div>
+      <div id="cities" class="cities" role="group" aria-label="בחירת עיר"></div>
+
+      <div id="answer" class="answer" aria-live="polite">שלום! ספרו לי מה בא לכם לעשות, ואמצא לכם עיר ומקום.</div>
 
       <form id="askForm" class="ask">
         <input id="question" type="text" maxlength="500" autocomplete="off" enterkeyhint="send"
-               aria-label="שאלה למדריך" placeholder="למשל: לאן הולכים עם ילדים?">
+               aria-label="שאלה למדריך" placeholder="למשל: סופ&quot;ש רומנטי בצפון">
         <button id="micButton" type="button" class="mic" aria-label="שאלה בקול" title="שאלה בקול">
           <svg class="icon-mic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <svg class="icon-stop" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
@@ -67,6 +69,7 @@
         </div>
 
         <form id="planForm" class="plan-form" hidden>
+          <p id="planCity" class="plan-city"></p>
           <fieldset>
             <legend>כמה ימים?</legend>
             <div class="choices">
@@ -134,7 +137,7 @@
       </footer>
     </main>
 
-    <section class="map-area" aria-label="מפת טוקיו">
+    <section class="map-area" aria-label="מפה">
       <div id="map"></div>
       <div id="mapMessage" class="map-message">
         <p id="mapMessageText">המפה נטענת…</p>
