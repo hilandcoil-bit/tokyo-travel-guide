@@ -505,7 +505,7 @@
   }
 
   function showOnMap(place) {
-    if (!map) return;
+    if (!map) { showSimpleMap([place], place); return; }
     map.panTo({ lat: place.lat, lng: place.lng });
     if (map.getZoom() < 14) map.setZoom(14);
 
@@ -574,6 +574,38 @@
     button.onclick = action || null;
   }
 
+  // מפה פשוטה של OpenStreetMap למי שנכנס לאתר בלי מפתח למפה. מראה סימון אחד לכל היותר
+  let simpleMapOn = false;
+
+  function showSimpleMap(points, marked) {
+    if (!simpleMapOn || !points.length) return;
+    const lats = points.map(function (point) { return point.lat; });
+    const lngs = points.map(function (point) { return point.lng; });
+    const margin = points.length === 1 ? 0.006 : 0.008;
+    const query = {
+      bbox: [Math.min.apply(null, lngs) - margin, Math.min.apply(null, lats) - margin,
+        Math.max.apply(null, lngs) + margin, Math.max.apply(null, lats) + margin].join(","),
+      layer: "mapnik"
+    };
+    if (marked) query.marker = marked.lat + "," + marked.lng;
+    // מסגרת חדשה בכל פעם, כדי שכפתור "חזרה" של הדפדפן ימשיך לעבוד
+    const frame = element("iframe");
+    frame.title = marked ? "מפה: " + (marked.name || marked.nameHe) : "מפה: " + findCity(city).name;
+    frame.src = "https://www.openstreetmap.org/export/embed.html?" + new URLSearchParams(query);
+    $("simpleMapFrame").replaceChildren(frame);
+  }
+
+  function startSimpleMap() {
+    simpleMapOn = true;
+    $("mapMessage").hidden = true;
+    $("simpleMap").hidden = false;
+    if (photoPlace) drawPhotoPlace();
+    else if (selectedId) showOnMap(findPlace(selectedId));
+    else if (route) drawRoute();
+    else if (plan) drawPlanDay();
+    else resetMapView();
+  }
+
   function mapLoadFailed() {
     showMapMessage(
       navigator.onLine === false ? NO_INTERNET : "לא הצלחנו לטעון את המפה. בדקו את החיבור לאינטרנט ונסו שוב.",
@@ -590,7 +622,8 @@
     showMapMessage("המפתח למפה נדחה, ולכן המפה לא מוצגת.", "החלפת המפתח למפה", function () { openSetup("maps"); });
     // באתר שבו המדריך עובד בלי מפתח, מפה שנדחתה לא חוסמת את הכניסה
     sharedChatChecked.then(function () {
-      if (!sharedChat) openSetup("maps", "Google דחתה את המפתח למפה. בדקו שהעתקתם את כולו, או הביאו מפתח חדש. אם הוא עבד קודם, ייתכן שנגמרה המכסה להיום.");
+      if (sharedChat) startSimpleMap();
+      else openSetup("maps", "Google דחתה את המפתח למפה. בדקו שהעתקתם את כולו, או הביאו מפתח חדש. אם הוא עבד קודם, ייתכן שנגמרה המכסה להיום.");
     });
   };
 
@@ -643,6 +676,7 @@
   function loadMap() {
     if (!keys.maps) {
       showMapMessage("חסר המפתח למפה, ולכן המפה לא מוצגת.", "הוספת מפתח למפה", function () { openSetup("maps"); });
+      sharedChatChecked.then(function () { if (sharedChat) startSimpleMap(); });
       return;
     }
     const script = document.createElement("script");
@@ -743,7 +777,7 @@
       degrees.dir = "ltr";
       now.replaceChildren(degrees, element("span", "", weather.sky));
     } else {
-      now.textContent = keys.maps ? "מזג האוויר לא נטען. המדריך עונה בלעדיו." : "אין מזג אוויר בלי המפתח למפה.";
+      now.textContent = keys.maps ? "מזג האוויר לא נטען. המדריך עונה בלעדיו." : (sharedChat ? "מזג האוויר לא זמין כרגע." : "אין מזג אוויר בלי המפתח למפה.");
     }
     $("weatherSource").hidden = loading || !weather;
     const hasBeach = placesIn(city).some(function (place) { return place.category === "beach"; });
@@ -1506,6 +1540,7 @@
   // קו פשוט בין העצירות, והמפה מתמקמת כך שרואים את כולן
   function drawPlanDay() {
     removePlanLine();
+    if (!map && !route) showSimpleMap(plan[planDay].map(function (stop) { return findPlace(stop.placeId); }));
     if (!map || route) return; // כשמוצג מסלול הליכה, הוא מחליף את קו התוכנית
     const path = plan[planDay].map(function (stop) {
       const place = findPlace(stop.placeId);
@@ -1581,6 +1616,7 @@
 
   function resetMapView() {
     if (map) fitPoints(placesIn(city));
+    else showSimpleMap(placesIn(city));
   }
 
   function clearPlan() {
@@ -1759,7 +1795,7 @@
 
   function drawRoute() {
     removeRouteLine();
-    if (!map) return;
+    if (!map) { showSimpleMap(route.order.map(findPlace)); return; }
     removePlanLine();
     const options = { map: map, path: route.path, strokeColor: "#2563c9", strokeOpacity: 0.9, strokeWeight: 5, clickable: false };
     if (route.estimated) { // קו מקווקו, כדי שלא ייראה כמו מסלול אמיתי
@@ -2026,7 +2062,7 @@
 
   function drawPhotoPlace() {
     removePhotoMarker();
-    if (!map) return;
+    if (!map) { showSimpleMap([photoPlace], photoPlace); return; }
     const position = { lat: photoPlace.lat, lng: photoPlace.lng };
     const sign = element("div", "sign photo-sign", photoPlace.nameHe);
     sign.dir = "rtl";
