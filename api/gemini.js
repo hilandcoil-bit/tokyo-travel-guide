@@ -28,12 +28,37 @@ function isSameSite(req) {
   try { return new URL(req.headers.origin).host === req.headers.host; } catch (e) { return false; }
 }
 
+// מזג האוויר עובר דרך כאן ונשמר לשעה לכל המבקרים יחד, כי יש רק 100 בקשות ביום
+async function sendWeather(res, key, lat, lng) {
+  if (!key || !(Math.abs(lat) <= 85) || !(Math.abs(lng) <= 180)) return res.status(400).json({ error: "weather" });
+  try {
+    const response = await fetch("https://weather.googleapis.com/v1/currentConditions:lookup?" + new URLSearchParams({
+      key: key, "location.latitude": lat.toFixed(3), "location.longitude": lng.toFixed(3), languageCode: "he"
+    }), { signal: AbortSignal.timeout(7000) });
+    if (!response.ok) {
+      console.error("Weather", response.status);
+      return res.status(502).json({ error: "weather" });
+    }
+    const data = await response.json();
+    res.setHeader("Cache-Control", "public, max-age=0, s-maxage=3600");
+    return res.status(200).json(data);
+  } catch (error) {
+    console.error("Weather", error.name);
+    return res.status(502).json({ error: "weather" });
+  }
+}
+
 module.exports = async function (req, res) {
   const key = (process.env.GEMINI_API_KEY || "").trim();
+  const mapsKey = (process.env.MAPS_API_KEY || "").trim();
   res.setHeader("Cache-Control", "no-store");
 
-  // העמוד בודק אם הצ'אט זמין בלי מפתח של המבקר
-  if (req.method === "GET") return res.status(200).json({ ready: Boolean(key) });
+  if (req.method === "GET") {
+    const query = new URL(req.url, "http://localhost").searchParams;
+    if (query.has("lat")) return sendWeather(res, mapsKey, parseFloat(query.get("lat")), parseFloat(query.get("lng")));
+    // העמוד בודק מה זמין בלי מפתחות של המבקר. מפתח למפה תמיד גלוי לדפדפן, כך המפה של Google עובדת
+    return res.status(200).json({ ready: Boolean(key), mapsKey: mapsKey });
+  }
   if (req.method !== "POST") return res.status(405).json({ error: "method" });
   if (!key) return res.status(500).json({ error: "not-configured" });
   if (!isSameSite(req)) return res.status(400).json({ error: "origin" });

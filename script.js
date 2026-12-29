@@ -158,13 +158,21 @@
   // באתר שבאוויר אפשר לשאול גם בלי מפתח אישי, דרך המפתח של בעל האתר ששמור ב-Vercel
   const SHARED_CHAT = "/api/gemini";
   let sharedChat = false;
+  let sharedMaps = ""; // המפתח למפה של בעל האתר, כשאין למבקר מפתח משלו
+  const SKIP_MAPS_KEY = "travelbox-skip-maps-key"; // המפתח האישי נדחה, אז בביקור הזה משתמשים במפתח של האתר
+  try { if (sessionStorage.getItem(SKIP_MAPS_KEY)) keys.maps = ""; } catch (e) { /* ממשיכים עם המפתח האישי */ }
+
+  function mapsKey() { return keys.maps || sharedMaps; }
 
   function hasChat() { return Boolean(keys.chat) || sharedChat; }
 
   async function checkSharedChat() {
     try {
       const response = await fetch(SHARED_CHAT, { signal: AbortSignal.timeout(6000) });
-      sharedChat = response.ok && (await response.json()).ready === true;
+      if (!response.ok) return;
+      const shared = await response.json();
+      sharedChat = shared.ready === true;
+      if (typeof shared.mapsKey === "string") sharedMaps = shared.mapsKey;
     } catch (e) { /* כמו ב-Live Server: צריך מפתח אישי */ }
   }
   const sharedChatChecked = checkSharedChat();
@@ -212,7 +220,8 @@
       setFieldError("maps", "");
       setFieldError("chat", "");
       setText($("setupError"), "");
-      $("setupCancel").hidden = !(keys.maps || hasChat());
+      $("setupCancel").hidden = !(mapsKey() || hasChat());
+      $("mapsKeyHint").hidden = !sharedMaps;
       $("chatKeyHint").hidden = !sharedChat;
       setup.showModal();
     }
@@ -242,6 +251,7 @@
       setText($("setupError"), STORAGE_BLOCKED);
       return;
     }
+    try { sessionStorage.removeItem(SKIP_MAPS_KEY); } catch (e) { /* לא נשמר כלום */ }
     // מפתח חדש למפה: אפשר לנסות שוב מיד את מזג האוויר
     if (values.maps !== keys.maps) localStorage.removeItem(WEATHER_STORAGE);
     location.reload();
@@ -249,7 +259,7 @@
 
   $("setupCancel").addEventListener("click", function () { setup.close(); });
   setup.addEventListener("cancel", function (event) {
-    if (!keys.maps && !hasChat()) event.preventDefault();
+    if (!mapsKey() && !hasChat()) event.preventDefault();
   });
   document.querySelectorAll("[data-open-setup]").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -622,6 +632,10 @@
     showMapMessage("המפתח למפה נדחה, ולכן המפה לא מוצגת.", "החלפת המפתח למפה", function () { openSetup("maps"); });
     // באתר שבו המדריך עובד בלי מפתח, מפה שנדחתה לא חוסמת את הכניסה
     sharedChatChecked.then(function () {
+      if (keys.maps && sharedMaps) {
+        // המפתח האישי נדחה: טוענים שוב עם המפתח של האתר. אי אפשר לטעון את המפה פעמיים באותו עמוד
+        try { sessionStorage.setItem(SKIP_MAPS_KEY, "1"); location.reload(); return; } catch (e) { /* נשארת המפה הפשוטה */ }
+      }
       if (sharedChat) startSimpleMap();
       else openSetup("maps", "Google דחתה את המפתח למפה. בדקו שהעתקתם את כולו, או הביאו מפתח חדש. אם הוא עבד קודם, ייתכן שנגמרה המכסה להיום.");
     });
@@ -673,15 +687,16 @@
     }
   };
 
-  function loadMap() {
-    if (!keys.maps) {
+  async function loadMap() {
+    if (!keys.maps) await sharedChatChecked;
+    if (!mapsKey()) {
       showMapMessage("חסר המפתח למפה, ולכן המפה לא מוצגת.", "הוספת מפתח למפה", function () { openSetup("maps"); });
-      sharedChatChecked.then(function () { if (sharedChat) startSimpleMap(); });
+      if (sharedChat) startSimpleMap();
       return;
     }
     const script = document.createElement("script");
     script.src = "https://maps.googleapis.com/maps/api/js?" + new URLSearchParams({
-      key: keys.maps, v: "weekly", loading: "async", language: "he", region: "IL", callback: "initTravelBoxMap"
+      key: mapsKey(), v: "weekly", loading: "async", language: "he", region: "IL", callback: "initTravelBoxMap"
     });
     script.async = true;
     script.onerror = mapLoadFailed;
@@ -717,9 +732,9 @@
     const controller = new AbortController();
     const timer = setTimeout(function () { controller.abort(); }, 8000);
     try {
-      const response = await fetch("https://weather.googleapis.com/v1/currentConditions:lookup?" + new URLSearchParams({
+      const response = await fetch(keys.maps ? "https://weather.googleapis.com/v1/currentConditions:lookup?" + new URLSearchParams({
         key: keys.maps, "location.latitude": target.weather.lat, "location.longitude": target.weather.lng, languageCode: "he"
-      }), { signal: controller.signal });
+      }) : SHARED_CHAT + "?" + new URLSearchParams({ lat: target.weather.lat, lng: target.weather.lng }), { signal: controller.signal });
       if (!response.ok) throw new Error("Weather " + response.status + " " + await response.text());
       const body = await response.json();
       const rain = body.precipitation && body.precipitation.probability;
@@ -741,7 +756,7 @@
 
   // שולח בקשה רק אם מה ששמור לעיר הזו כבר ישן
   function updateWeather(cityId) {
-    if (!keys.maps || isRecordValid(weatherRecords[cityId])) return Promise.resolve();
+    if (!mapsKey() || isRecordValid(weatherRecords[cityId])) return Promise.resolve();
     if (!weatherRequests[cityId]) {
       weatherRequests[cityId] = fetchWeather(findCity(cityId)).then(function (data) {
         delete weatherRequests[cityId];
@@ -777,7 +792,7 @@
       degrees.dir = "ltr";
       now.replaceChildren(degrees, element("span", "", weather.sky));
     } else {
-      now.textContent = keys.maps ? "מזג האוויר לא נטען. המדריך עונה בלעדיו." : (sharedChat ? "מזג האוויר לא זמין כרגע." : "אין מזג אוויר בלי המפתח למפה.");
+      now.textContent = mapsKey() ? "מזג האוויר לא נטען. המדריך עונה בלעדיו." : (sharedChat ? "מזג האוויר לא זמין כרגע." : "אין מזג אוויר בלי המפתח למפה.");
     }
     $("weatherSource").hidden = loading || !weather;
     const hasBeach = placesIn(city).some(function (place) { return place.category === "beach"; });
@@ -1733,7 +1748,7 @@
     try {
       const response = await fetch(ROUTES_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Goog-Api-Key": keys.maps, "X-Goog-FieldMask": ROUTE_FIELDS },
+        headers: { "Content-Type": "application/json", "X-Goog-Api-Key": mapsKey(), "X-Goog-FieldMask": ROUTE_FIELDS },
         body: JSON.stringify({
           origin: points[0],
           destination: points[points.length - 1],
@@ -1902,7 +1917,7 @@
     let result;
     let problem = "";
     try {
-      if (!keys.maps) throw chatError("noKey");
+      if (!mapsKey()) throw chatError("noKey");
       result = await requestRoute(order);
     } catch (error) {
       if (!error.type) console.error(error);
@@ -2205,6 +2220,7 @@
   sharedChatChecked.then(function () {
     renderChatAccess(true);
     renderWeather();
-    if (!keys.maps && !hasChat()) openSetup();
+    tick();
+    if (!mapsKey() && !hasChat()) openSetup();
   });
 })();
