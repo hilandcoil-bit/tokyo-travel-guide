@@ -162,12 +162,12 @@
   function hasChat() { return Boolean(keys.chat) || sharedChat; }
 
   async function checkSharedChat() {
-    if (keys.chat) return;
     try {
       const response = await fetch(SHARED_CHAT, { signal: AbortSignal.timeout(6000) });
       sharedChat = response.ok && (await response.json()).ready === true;
     } catch (e) { /* כמו ב-Live Server: צריך מפתח אישי */ }
   }
+  const sharedChatChecked = checkSharedChat();
 
   // מפתח אישי פונה ישר ל-Google. בלי מפתח אישי הבקשה עוברת דרך האתר
   function sendToGemini(model, request, signal) {
@@ -588,7 +588,10 @@
     map = null;
     render();
     showMapMessage("המפתח למפה נדחה, ולכן המפה לא מוצגת.", "החלפת המפתח למפה", function () { openSetup("maps"); });
-    openSetup("maps", "Google דחתה את המפתח למפה. בדקו שהעתקתם את כולו, או הביאו מפתח חדש. אם הוא עבד קודם, ייתכן שנגמרה המכסה להיום.");
+    // באתר שבו המדריך עובד בלי מפתח, מפה שנדחתה לא חוסמת את הכניסה
+    sharedChatChecked.then(function () {
+      if (!sharedChat) openSetup("maps", "Google דחתה את המפתח למפה. בדקו שהעתקתם את כולו, או הביאו מפתח חדש. אם הוא עבד קודם, ייתכן שנגמרה המכסה להיום.");
+    });
   };
 
   function addMarker(place) {
@@ -886,7 +889,12 @@
     checkVisitorLimit(result);
     if (isBusy(result)) throw chatError(refusalType(first, result));
     if (result.status === 401 || result.status === 403 ||
-        (result.status === 400 && result.body.includes("API_KEY_INVALID"))) throw chatError(keys.chat ? "key" : "shared");
+        (result.status === 400 && result.body.includes("API_KEY_INVALID"))) {
+      if (!keys.chat) throw chatError("shared");
+      if (!sharedChat) throw chatError("key");
+      keys.chat = ""; // המפתח האישי נדחה, אז ממשיכים דרך האתר
+      return requestGemini(contents, instructions, timeout, quick);
+    }
     if (result.status !== 200) {
       console.error("Gemini", result.status, result.body);
       throw chatError("other");
@@ -2157,7 +2165,7 @@
   setInterval(tick, 10000);
   document.addEventListener("visibilitychange", tick);
   loadMap();
-  checkSharedChat().then(function () {
+  sharedChatChecked.then(function () {
     renderChatAccess(true);
     renderWeather();
     if (!keys.maps && !hasChat()) openSetup();
