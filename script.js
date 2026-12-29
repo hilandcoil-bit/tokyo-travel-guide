@@ -912,7 +912,8 @@
   async function requestGemini(contents, instructions, timeout, quick) {
     let result = null;
     try {
-      result = await callGemini(MAIN_MODEL, contents, instructions, timeout, quick);
+      // quick יכול להיות גם מספר: כמה זמן לחכות למודל הראשי לפני שעוברים לגיבוי
+      result = await callGemini(MAIN_MODEL, contents, instructions, typeof quick === "number" ? quick : timeout, quick);
     } catch (error) {
       if (!quick || error.type === "offline") throw error;
     }
@@ -952,7 +953,7 @@
     const allowed = PLACES.filter(function (place) { return place.category !== "beach" || !beachProblems(place.city).length; });
     const askTurn = { role: "user", parts: [{ text: describeConditions() }, { text: "השאלה: " + question }] };
     const text = await requestGemini(history.concat(askTurn),
-      guideInstructions() + "\nרשימת המקומות:\n" + placesJson(allowed), 30000, true);
+      guideInstructions() + "\nרשימת המקומות:\n" + placesJson(allowed), 30000, 12000);
     const data = extractJson(text, function (item) {
       return typeof item.answer === "string" && item.answer.trim() &&
         (allowed.includes(findPlace(item.placeId)) || (typeof item.newCity === "string" && item.newCity.trim()));
