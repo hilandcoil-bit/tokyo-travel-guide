@@ -51,6 +51,7 @@ button { cursor: pointer; }
 }
 
 h1 { color: var(--navy); font-size: 28px; line-height: 1.2; text-wrap: balance; }
+h1 span { margin-inline-start: 4px; font-size: 18px; font-weight: 600; white-space: nowrap; }
 .lead { margin-top: 6px; color: var(--muted); }
 
 /* מעבר בין ערים */
