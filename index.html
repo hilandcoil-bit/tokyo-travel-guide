@@ -29,8 +29,22 @@
       </div>
       <p id="chatError" class="error" role="alert" hidden></p>
 
-      <section class="planner" aria-label="תכנון טיול">
-        <button id="planToggle" type="button" class="plan-toggle" aria-expanded="false" aria-controls="planForm">תכנון טיול</button>
+      <section class="planner" aria-label="תכנון טיול וזיהוי מתמונה">
+        <div class="tools">
+          <button id="planToggle" type="button" class="plan-toggle" aria-expanded="false" aria-controls="planForm">תכנון טיול</button>
+          <button id="photoButton" type="button" class="plan-toggle">זיהוי מתמונה</button>
+          <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp" aria-label="בחירת תמונה לזיהוי" hidden>
+        </div>
+
+        <div id="photo" class="photo" hidden>
+          <img id="photoPreview" alt="התמונה שבחרתם" hidden>
+          <div class="photo-body">
+            <p id="photoStatus" class="plan-status" role="status" hidden></p>
+            <p id="photoError" class="error" role="alert" hidden></p>
+            <div id="photoResult" aria-live="polite"></div>
+            <button id="photoClear" type="button" class="link">ניקוי</button>
+          </div>
+        </div>
 
         <form id="planForm" class="plan-form" hidden>
           <fieldset>
