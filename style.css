@@ -84,6 +84,60 @@ input {
 .primary:hover { background: var(--navy-dark); }
 .primary:disabled { opacity: .55; cursor: wait; }
 
+/* שאלה בקול */
+.mic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  padding: 0;
+  color: var(--navy);
+  background: #fff;
+  border: 2px solid var(--navy);
+  border-radius: 8px;
+}
+.mic:hover { background: #eef2f9; }
+.mic:disabled { opacity: .5; cursor: wait; }
+.mic .icon-stop, .mic.active .icon-mic { display: none; }
+.mic.active .icon-stop { display: block; }
+.mic.active { color: #fff; border-color: transparent; }
+.mic[data-state="listening"] { background: #c8322b; animation: pulse 1.4s ease-out infinite; }
+.mic[data-state="preparing"] { background: var(--navy); }
+.mic[data-state="speaking"] { background: var(--beach); }
+@keyframes pulse { from { box-shadow: 0 0 0 0 rgb(200 50 43 / 55%); } to { box-shadow: 0 0 0 12px rgb(200 50 43 / 0%); } }
+
+.voice-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  color: #fff;
+  background: var(--navy);
+  border-radius: 8px;
+  font-weight: 700;
+}
+.voice-status::before { content: ""; flex: none; width: 16px; height: 16px; border-radius: 50%; }
+.voice-status[data-state="listening"] { background: #c8322b; }
+.voice-status[data-state="listening"]::before { background: #fff; animation: blink 1s ease-in-out infinite alternate; }
+.voice-status[data-state="thinking"]::before, .voice-status[data-state="preparing"]::before {
+  border: 3px solid rgb(255 255 255 / 35%);
+  border-top-color: #fff;
+  animation: spin .9s linear infinite;
+}
+.voice-status[data-state="speaking"] { background: var(--beach); }
+.voice-status[data-state="speaking"]::before {
+  border-radius: 0;
+  background: linear-gradient(#fff 0 0) 0 100% / 4px 60%, linear-gradient(#fff 0 0) 50% 100% / 4px 100%, linear-gradient(#fff 0 0) 100% 100% / 4px 45%;
+  background-repeat: no-repeat;
+  transform-origin: bottom;
+  animation: talk .45s ease-in-out infinite alternate;
+}
+@keyframes blink { to { opacity: .3; } }
+@keyframes talk { to { transform: scaleY(.45); } }
+@media (prefers-reduced-motion: reduce) { .mic, .voice-status::before { animation-duration: 4s !important; } }
+.heard { color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
+.voice-note { color: #a81f19; font-size: 15px; font-weight: 600; }
+
 .link {
   padding: 6px;
   color: var(--navy);

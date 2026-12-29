@@ -21,8 +21,15 @@
       <form id="askForm" class="ask">
         <input id="question" type="text" maxlength="500" autocomplete="off" enterkeyhint="send"
                aria-label="שאלה למדריך" placeholder="למשל: לאן הולכים עם ילדים?">
+        <button id="micButton" type="button" class="mic" aria-label="שאלה בקול" title="שאלה בקול">
+          <svg class="icon-mic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg class="icon-stop" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+        </button>
         <button id="askButton" type="submit" class="primary">שאלו</button>
       </form>
+      <p id="voiceStatus" class="voice-status" role="status" hidden></p>
+      <p id="heard" class="heard" hidden></p>
+      <p id="voiceNote" class="voice-note" role="alert" hidden></p>
       <div id="chatMissing" class="notice" hidden>
         <p>חסר המפתח לצ'אט, ולכן אי אפשר לשאול את המדריך.</p>
         <button type="button" class="primary" data-open-setup="chat">הוספת מפתח לצ'אט</button>

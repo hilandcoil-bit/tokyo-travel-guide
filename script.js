@@ -531,22 +531,23 @@
     other: "משהו השתבש אצל המדריך. נסו שוב בעוד רגע."
   };
 
-  $("askForm").addEventListener("submit", async function (event) {
-    event.preventDefault();
+  // שולח את מה שכתוב בשורת השאלה. מחזיר את התשובה, או null אם לא הייתה
+  async function submitQuestion() {
     const input = $("question");
     const button = $("askButton");
     const answer = $("answer");
     const question = input.value.trim();
-    if (button.disabled) return;
+    if (button.disabled) return null;
     if (!question) {
       setText($("chatError"), "כתבו קודם שאלה.");
       input.focus();
-      return;
+      return null;
     }
 
     const previousAnswer = answer.textContent;
     setText($("chatError"), "");
     button.disabled = true;
+    $("micButton").disabled = true;
     answer.classList.add("waiting");
     answer.textContent = "המדריך חושב…";
 
@@ -557,16 +558,284 @@
       selectPlace(reply.placeId);
       // בטלפון הרשימה ארוכה, אז חוזרים למעלה כדי שהתשובה תישאר מול העיניים
       answer.scrollIntoView({ block: "nearest" });
+      return reply;
     } catch (error) {
       if (!error.type) console.error(error);
       answer.textContent = previousAnswer;
       setText($("chatError"), ERROR_MESSAGES[error.type] || ERROR_MESSAGES.other);
       if (error.type === "key") openSetup("chat", CHAT_KEY_REJECTED);
+      return null;
     } finally {
       answer.classList.remove("waiting");
       button.disabled = false;
+      $("micButton").disabled = false;
     }
+  }
+
+  $("askForm").addEventListener("submit", function (event) {
+    event.preventDefault();
+    if ($("askButton").disabled) return;
+    stopVoice(); // שאלה בכתב מקבלת תשובה בכתב
+    submitQuestion();
   });
+
+  /* ---------- שאלה ותשובה בקול ---------- */
+
+  const TTS_MODEL = "gemini-3.8-flash-tts";
+  const NO_VOICE = "אין קול כרגע. התשובה מופיעה בכתב.";
+  const VOICE_STATES = {
+    listening: { text: "מקשיב… דברו עכשיו", button: "סיום ההקשבה" },
+    thinking: { text: "חושב…", button: "המדריך חושב" },
+    preparing: { text: "מכין את הקול…", button: "תשובה בלי קול" },
+    speaking: { text: "מדבר… לחיצה על הכפתור עוצרת", button: "הפסקת הדיבור" }
+  };
+  const MIC_ERRORS = {
+    "not-allowed": "המיקרופון חסום. אשרו אותו בהגדרות האתר בדפדפן, או כתבו את השאלה.",
+    "service-not-allowed": "הדפדפן לא מאפשר זיהוי דיבור כאן. אפשר לכתוב את השאלה.",
+    "audio-capture": "לא נמצא מיקרופון. חברו מיקרופון, או כתבו את השאלה.",
+    "network": "זיהוי הדיבור לא זמין כרגע. בדקו את האינטרנט, או כתבו את השאלה.",
+    "language-not-supported": "הדפדפן הזה לא מזהה דיבור בעברית. אפשר לכתוב את השאלה.",
+    "no-speech": "לא שמעתי כלום. לחצו על המיקרופון ונסו שוב, או כתבו את השאלה."
+  };
+  const NOT_SUPPORTED = "הדפדפן הזה לא תומך בשאלה בקול. אפשר לכתוב את השאלה, או לפתוח את העמוד ב-Chrome.";
+
+  let voiceState = null;
+  let voiceRun = 0;            // מבטל תשובות קול שכבר לא רלוונטיות
+  let recognition = null;
+  let audioContext = null;
+  let audioSource = null;
+  let currentUtterance = null; // נשמר כאן כדי שהדפדפן לא ימחק אותו באמצע הדיבור
+  let ttsController = null;
+
+  function setVoiceState(state) {
+    voiceState = state;
+    const status = $("voiceStatus");
+    const button = $("micButton");
+    const label = state ? VOICE_STATES[state].button : "שאלה בקול";
+    setText(status, state ? VOICE_STATES[state].text : "");
+    status.dataset.state = state || "";
+    button.dataset.state = state || "";
+    button.classList.toggle("active", state === "listening" || state === "preparing" || state === "speaking");
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
+
+  // עוצר הקשבה, הכנת קול ודיבור
+  function stopVoice() {
+    voiceRun += 1;
+    if (recognition) {
+      const old = recognition;
+      recognition = null;
+      try { old.abort(); } catch (e) { /* כבר נעצר */ }
+    }
+    if (ttsController) ttsController.abort();
+    ttsController = null;
+    if (audioSource) {
+      try { audioSource.stop(); } catch (e) { /* כבר נגמר */ }
+    }
+    audioSource = null;
+    currentUtterance = null;
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    setText($("voiceNote"), "");
+    setText($("heard"), "");
+    setVoiceState(null);
+  }
+
+  // הדפדפן טוען את רשימת הקולות באיחור, אז מחכים לה עד שנייה וחצי
+  function loadVoices() {
+    return new Promise(function (resolve) {
+      if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) { resolve([]); return; }
+      const ready = speechSynthesis.getVoices();
+      if (ready.length) { resolve(ready); return; }
+      const finish = function () {
+        clearTimeout(timer);
+        speechSynthesis.removeEventListener("voiceschanged", finish);
+        resolve(speechSynthesis.getVoices());
+      };
+      const timer = setTimeout(finish, 1500);
+      speechSynthesis.addEventListener("voiceschanged", finish);
+    });
+  }
+
+  function speakWithBrowser(text, voice, run) {
+    return new Promise(function (resolve, reject) {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+      const timer = setTimeout(function () { reject(new Error("speech did not start")); }, 5000);
+      utterance.onstart = function () {
+        clearTimeout(timer);
+        if (run === voiceRun) setVoiceState("speaking");
+      };
+      utterance.onend = function () { clearTimeout(timer); resolve(); };
+      utterance.onerror = function (event) { clearTimeout(timer); reject(new Error(event.error)); };
+      currentUtterance = utterance;
+      speechSynthesis.speak(utterance);
+    });
+  }
+
+  // מוסיף כותרת WAV לשמע גולמי: 24000 הרץ, מונו, 16 ביט
+  function toWav(bytes) {
+    if (String.fromCharCode.apply(null, bytes.subarray(0, 4)) === "RIFF") return bytes;
+    const wav = new Uint8Array(44 + bytes.length);
+    const view = new DataView(wav.buffer);
+    const write = function (offset, text) {
+      for (let i = 0; i < text.length; i += 1) wav[offset + i] = text.charCodeAt(i);
+    };
+    write(0, "RIFF");
+    view.setUint32(4, 36 + bytes.length, true);
+    write(8, "WAVEfmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, 24000, true);
+    view.setUint32(28, 48000, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    write(36, "data");
+    view.setUint32(40, bytes.length, true);
+    wav.set(bytes, 44);
+    return wav;
+  }
+
+  // בקשה אחת בלבד למודל הקול. אם היא נכשלת לא מנסים שוב
+  async function speakWithGemini(text, run) {
+    const controller = new AbortController();
+    ttsController = controller;
+    const timer = setTimeout(function () { controller.abort(); }, 40000);
+    let body;
+    try {
+      const response = await fetch(API_BASE + TTS_MODEL + ":generateContent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": keys.chat },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: text }] }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: { voiceConfig: { voice: "Kore" } }
+          }
+        }),
+        signal: controller.signal
+      });
+      if (!response.ok) throw new Error("TTS " + response.status + " " + await response.text());
+      body = await response.json();
+    } finally {
+      clearTimeout(timer);
+    }
+    if (run !== voiceRun) return;
+
+    const part = body.candidates[0].content.parts.find(function (item) { return item.inlineData; });
+    const bytes = Uint8Array.from(atob(part.inlineData.data), function (char) { return char.charCodeAt(0); });
+    if (!audioContext) throw new Error("no audio");
+    const buffer = await audioContext.decodeAudioData(toWav(bytes).buffer);
+    if (audioContext.state !== "running") {
+      await Promise.race([audioContext.resume(), new Promise(function (resolve) { setTimeout(resolve, 1000); })]);
+    }
+    if (run !== voiceRun) return;
+    if (audioContext.state !== "running") throw new Error("audio blocked");
+
+    await new Promise(function (resolve) {
+      audioSource = audioContext.createBufferSource();
+      audioSource.buffer = buffer;
+      audioSource.connect(audioContext.destination);
+      audioSource.onended = resolve;
+      audioSource.start();
+      setVoiceState("speaking");
+    });
+  }
+
+  async function speakAnswer(text) {
+    const run = voiceRun;
+    setVoiceState("preparing");
+    try {
+      const voices = await loadVoices();
+      if (run !== voiceRun) return;
+      const hebrew = voices.find(function (voice) { return /^(he|iw)([-_]|$)/i.test(voice.lang); });
+      if (hebrew) await speakWithBrowser(text, hebrew, run);
+      else await speakWithGemini(text, run);
+    } catch (error) {
+      if (run !== voiceRun) return; // נעצר בלחיצה
+      console.error(error);
+      if (window.speechSynthesis) speechSynthesis.cancel();
+      setText($("voiceNote"), NO_VOICE);
+    }
+    if (run === voiceRun) setVoiceState(null);
+  }
+
+  // Safari מרשה להשמיע קול רק אם הכינו אותו בזמן הלחיצה
+  function prepareAudio() {
+    const Context = window.AudioContext || window.webkitAudioContext;
+    try {
+      if (!audioContext && Context) audioContext = new Context();
+      if (audioContext && audioContext.state !== "running") audioContext.resume().catch(function () {});
+    } catch (e) { audioContext = null; }
+  }
+
+  function startListening() {
+    stopVoice();
+    setText($("chatError"), "");
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) {
+      setText($("voiceNote"), NOT_SUPPORTED);
+      return;
+    }
+    prepareAudio();
+
+    const input = $("question");
+    const typedBefore = input.value;
+    const session = new Recognition();
+    let heard = "";
+    let problem = "";
+    session.lang = "he-IL";
+    session.interimResults = true;
+    session.continuous = false;
+    session.onresult = function (event) {
+      if (recognition !== session) return;
+      heard = Array.from(event.results).map(function (result) { return result[0].transcript; }).join(" ").replace(/\s+/g, " ").trim();
+      input.value = heard;
+      setText($("heard"), heard ? "שמעתי: " + heard : "");
+    };
+    session.onerror = function (event) { problem = event.error; };
+    session.onend = async function () {
+      if (recognition !== session) return;
+      recognition = null;
+      if (!heard || (problem && problem !== "no-speech")) {
+        input.value = heard || typedBefore;
+        setVoiceState(null);
+        setText($("voiceNote"), MIC_ERRORS[problem] || MIC_ERRORS["no-speech"]);
+        return;
+      }
+      const run = voiceRun;
+      setVoiceState("thinking");
+      const reply = await submitQuestion();
+      if (run !== voiceRun) return;
+      if (reply) speakAnswer(reply.answer);
+      else setVoiceState(null);
+    };
+
+    recognition = session;
+    setVoiceState("listening");
+    try {
+      session.start();
+    } catch (error) {
+      console.error(error);
+      stopVoice();
+      setText($("voiceNote"), MIC_ERRORS["service-not-allowed"]);
+    }
+  }
+
+  $("micButton").addEventListener("click", function () {
+    if (voiceState === "listening") recognition.stop(); // סיום ההקשבה, ומה שנשמע נשלח
+    else if (voiceState === "preparing" || voiceState === "speaking") {
+      const heard = $("heard").textContent;
+      stopVoice();
+      setText($("heard"), heard);
+    } else if (!voiceState) startListening();
+  });
+
+  window.addEventListener("pagehide", stopVoice);
+  if (window.speechSynthesis) speechSynthesis.getVoices(); // מתחיל לטעון את הקולות מראש
+
 
   /* ---------- תכנון טיול ---------- */
 
