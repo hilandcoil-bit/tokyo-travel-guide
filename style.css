@@ -10,6 +10,64 @@
   --beach: #0b7f86;
   --culture: #2563c9;
   --nightlife: #7a35b8;
+  --tint: #e9f3fa;        /* רקע של תיבות */
+  --tint-strong: #dcebf5; /* כפתורי ערים ורקע המפה */
+  --tint-hover: #c9dfee;
+  --sky: linear-gradient(#a9dbf5, #ffe6c7 78%);
+  --scene-ink: #142c5c;   /* הכותרת שעל הציור */
+}
+
+/* אווירה לכל עיר. הצהוב של הבחירה וצבעי הקטגוריות זהים בכל הערים */
+[data-theme="jerusalem"] {
+  --navy: #5d3b12; --navy-dark: #38230a; --line: #e8dcc5; --panel: #fffcf6;
+  --tint: #f8efde; --tint-strong: #f1e4cb; --tint-hover: #e7d5b2;
+  --sky: linear-gradient(#f9cf86, #fdf0d3 75%); --scene-ink: #4a2e0c;
+}
+[data-theme="haifa"] {
+  --navy: #15512f; --navy-dark: #0b301b; --line: #d3e3d8; --panel: #fafdfa;
+  --tint: #e8f4ea; --tint-strong: #d9ecdd; --tint-hover: #c4dfca;
+  --sky: linear-gradient(#a5dbee, #eefaf0 75%); --scene-ink: #0f4325;
+}
+[data-theme="acre"] {
+  --navy: #0c4f57; --navy-dark: #062f34; --line: #d5e0dd; --panel: #fcfdfb;
+  --tint: #e8f2f0; --tint-strong: #d6e9e6; --tint-hover: #bfdcd8;
+  --sky: linear-gradient(#f6b8a0, #fde7c8 75%); --scene-ink: #083c43;
+}
+[data-theme="eilat"] {
+  --navy: #8a2f16; --navy-dark: #4d190a; --line: #eed9cf; --panel: #fffbf9;
+  --tint: #fcefe8; --tint-strong: #f8e0d4; --tint-hover: #f1cbb8;
+  --sky: linear-gradient(#7fd3ea, #fff0d8 80%); --scene-ink: #6b220e;
+}
+[data-theme="tokyo"] {
+  --navy: #43206b; --navy-dark: #251040; --line: #e2d8ec; --panel: #fdfbfe;
+  --tint: #f5ecf8; --tint-strong: #ecdcf3; --tint-hover: #dfc6ea;
+  --sky: linear-gradient(#1c0f3d, #6b2a78 65%, #e0608f); --scene-ink: #fff;
+}
+/* ערים שהמשתמש מוסיף: האווירה לפי אופי העיר */
+[data-theme="sea"] {
+  --navy: #0f4a78; --navy-dark: #082c49; --line: #d3e2ec; --panel: #fafdfe;
+  --tint: #e6f3f9; --tint-strong: #d5eaf4; --tint-hover: #bedcec;
+  --sky: linear-gradient(#86d0f0, #f3fbfd 80%); --scene-ink: #0b3b61;
+}
+[data-theme="mountains"] {
+  --navy: #2b4a5e; --navy-dark: #172c3a; --line: #d6dfe5; --panel: #fbfcfd;
+  --tint: #ebf1f4; --tint-strong: #dce6eb; --tint-hover: #c7d6de;
+  --sky: linear-gradient(#a9cde4, #f2f6f8 80%); --scene-ink: #21394a;
+}
+[data-theme="desert"] {
+  --navy: #7a4311; --navy-dark: #472507; --line: #ecdcc8; --panel: #fffcf8;
+  --tint: #fbf0e1; --tint-strong: #f6e3ca; --tint-hover: #edd0aa;
+  --sky: linear-gradient(#f7a86a, #fdeac8 80%); --scene-ink: #532c08;
+}
+[data-theme="metropolis"] {
+  --navy: #2a2f6e; --navy-dark: #171a43; --line: #d9dbea; --panel: #fbfbfe;
+  --tint: #ecedf8; --tint-strong: #dfe1f2; --tint-hover: #cacde8;
+  --sky: linear-gradient(#b9c3f2, #fde3dc 80%); --scene-ink: #1f2358;
+}
+[data-theme="oldtown"] {
+  --navy: #7a2738; --navy-dark: #471420; --line: #ead8da; --panel: #fefbfa;
+  --tint: #f8edec; --tint-strong: #f1dfdd; --tint-hover: #e6c9c7;
+  --sky: linear-gradient(#f3c3b0, #fdf1e2 80%); --scene-ink: #5e1b29;
 }
 
 * { box-sizing: border-box; }
@@ -50,9 +108,27 @@ button { cursor: pointer; }
   border-inline-end: 1px solid var(--line);
 }
 
-h1 { color: var(--navy); font-size: 28px; line-height: 1.2; text-wrap: balance; }
+/* הכותרת על רקע ציור של העיר */
+.hero {
+  position: relative;
+  flex: none; /* שלא תידחס בטלפון */
+  min-height: 158px;
+  padding: 14px 16px 80px;
+  overflow: hidden;
+  color: var(--scene-ink);
+  background: var(--sky);
+  border-radius: 12px;
+}
+.hero > :not(.scene) { position: relative; }
+.scene { position: absolute; inset: auto 0 0; height: 84px; }
+.scene svg { display: block; width: 100%; height: 100%; animation: arrive .5s ease-out; }
+@keyframes arrive { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) { .scene svg { animation: none; } }
+
+h1 { color: var(--scene-ink); font-size: 28px; line-height: 1.2; text-wrap: balance; }
 h1 span { margin-inline-start: 4px; font-size: 18px; font-weight: 600; white-space: nowrap; }
-.lead { margin-top: 6px; color: var(--muted); }
+.lead { margin-top: 4px; color: var(--muted); }
+.hero .lead { color: inherit; font-size: 15px; }
 
 /* מעבר בין ערים */
 .cities { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -61,13 +137,13 @@ h1 span { margin-inline-start: 4px; font-size: 18px; font-weight: 600; white-spa
   min-height: 38px;
   padding: 4px 7px;
   color: var(--navy);
-  background: #e6ebf5;
+  background: var(--tint-strong);
   border: 0;
   border-radius: 8px;
   font-size: 15px;
   font-weight: 600;
 }
-.cities button:hover { background: #d5deee; }
+.cities button:hover { background: var(--tint-hover); }
 .cities button[aria-pressed="true"] { color: #fff; background: var(--navy); }
 .cities .city-open { background: #fff; box-shadow: inset 0 0 0 1.5px var(--navy); }
 
@@ -136,7 +212,7 @@ input {
 .clock { flex: none; }
 .clock time { font-size: 20px; font-weight: 700; }
 .weather-effect { color: var(--yellow); font-size: 15px; font-weight: 600; }
-.weather-source { color: #c6d0e4; font-size: 12px; }
+.weather-source { color: rgb(255 255 255 / 80%); font-size: 12px; }
 
 /* מתג "מה אם יורד גשם?" */
 .rain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
@@ -183,7 +259,7 @@ input {
   border: 2px solid var(--navy);
   border-radius: 8px;
 }
-.mic:hover { background: #eef2f9; }
+.mic:hover { background: var(--tint); }
 .mic:disabled { opacity: .5; cursor: wait; }
 .mic .icon-stop, .mic.active .icon-mic { display: none; }
 .mic.active .icon-stop { display: block; }
@@ -241,7 +317,7 @@ input {
   justify-items: start;
   gap: 10px;
   padding: 14px;
-  background: #eef2f9;
+  background: var(--tint);
   border-radius: 8px;
 }
 
@@ -256,8 +332,8 @@ input {
   border-radius: 8px;
   font-weight: 700;
 }
-.plan-toggle:hover, .plan-toggle[aria-expanded="true"] { background: #eef2f9; }
-.plan-form { display: grid; gap: 14px; padding: 14px; background: #eef2f9; border-radius: 8px; }
+.plan-toggle:hover, .plan-toggle[aria-expanded="true"] { background: var(--tint); }
+.plan-form { display: grid; gap: 14px; padding: 14px; background: var(--tint); border-radius: 8px; }
 .plan-city { color: var(--navy); font-weight: 600; }
 .plan-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .plan-form legend { padding: 0 0 6px; color: var(--navy); font-weight: 700; }
@@ -293,7 +369,7 @@ input {
 @media (prefers-reduced-motion: reduce) { .plan-status::before { animation-duration: 4s; } }
 
 /* זיהוי מתמונה */
-.photo { display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: #eef2f9; border-radius: 8px; }
+.photo { display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: var(--tint); border-radius: 8px; }
 .photo img { flex: none; width: 96px; height: 96px; object-fit: cover; border-radius: 8px; }
 .photo-body { flex: 1; min-width: 0; display: grid; gap: 6px; justify-items: start; overflow-wrap: anywhere; }
 .photo-body .link { padding: 6px 0; }
@@ -319,7 +395,7 @@ input {
   border: 0;
   border-radius: 8px;
 }
-.stop:hover { background: #eef2f9; }
+.stop:hover { background: var(--tint); }
 .stop[aria-current="true"] { color: var(--navy-dark); background: var(--yellow); }
 .stop .number {
   display: grid;
@@ -368,7 +444,7 @@ input {
   border: 0;
   border-radius: 8px;
 }
-.place:hover { background: #eef2f9; }
+.place:hover { background: var(--tint); }
 .place[aria-current="true"] { color: var(--navy-dark); background: var(--yellow); }
 .place .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--category); }
 .place .name { display: block; font-weight: 700; }
@@ -386,7 +462,7 @@ input {
   font-size: 14px;
   font-weight: 600;
 }
-.route-add:hover { background: #eef2f9; }
+.route-add:hover { background: var(--tint); }
 .route-add[aria-pressed="true"] { color: #fff; background: var(--navy); }
 .route-add:disabled { opacity: .4; cursor: not-allowed; }
 .place-details { flex-basis: 100%; padding: 8px 34px 12px; font-size: 15px; }
@@ -397,7 +473,7 @@ input {
 .nightlife { --category: var(--nightlife); }
 
 /* המסלול שלי */
-.route { display: grid; gap: 8px; padding: 12px 14px; background: #eef2f9; border-radius: 8px; }
+.route { display: grid; gap: 8px; padding: 12px 14px; background: var(--tint); border-radius: 8px; }
 .route-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .route h2 { color: var(--navy); font-size: 20px; }
 .route-total { color: var(--navy); font-size: 18px; font-weight: 700; }
@@ -419,14 +495,14 @@ input {
 .route-name:hover { text-decoration: underline; }
 .route-name small { color: var(--muted); font-size: 14px; font-weight: 400; }
 .route-remove { flex: none; width: 36px; height: 36px; padding: 0; color: var(--muted); background: none; border: 0; border-radius: 8px; font-size: 22px; line-height: 1; }
-.route-remove:hover { color: var(--navy); background: #dbe3f0; }
+.route-remove:hover { color: var(--navy); background: var(--tint-hover); }
 .route-leg { margin-inline-start: 12px; padding: 2px 22px; border-inline-start: 2px dashed #8b98b3; color: var(--muted); font-size: 15px; }
 .route-note { color: var(--muted); font-size: 14px; }
 
 footer { margin-top: auto; text-align: center; }
 
 /* המפה */
-.map-area { position: relative; min-width: 0; min-height: 0; background: #e4eaf2; }
+.map-area { position: relative; min-width: 0; min-height: 0; background: var(--tint-strong); }
 #map { position: absolute; inset: 0; }
 .map-message {
   position: absolute;
@@ -440,7 +516,7 @@ footer { margin-top: auto; text-align: center; }
   padding: 24px;
   text-align: center;
   color: var(--navy);
-  background: #e4eaf2;
+  background: var(--tint-strong);
   font-size: 19px;
   font-weight: 600;
 }
@@ -503,7 +579,7 @@ footer { margin-top: auto; text-align: center; }
   overflow-y: auto;
   color: var(--text);
   /* שמש צהובה על רקע כחול */
-  background: radial-gradient(circle at 50% 12%, var(--yellow) 0 130px, transparent 131px), linear-gradient(#1d3f80, var(--navy-dark));
+  background: radial-gradient(circle at 50% 12%, var(--yellow) 0 130px, transparent 131px), linear-gradient(var(--navy), var(--navy-dark));
 }
 .setup[open] { display: grid; }
 .setup-card {
@@ -534,7 +610,7 @@ footer { margin-top: auto; text-align: center; }
   text-decoration: none;
   white-space: nowrap;
 }
-.get-key:hover { background: #eef2f9; }
+.get-key:hover { background: var(--tint); }
 .start { padding: 14px; font-size: 20px; }
 .small { color: var(--muted); font-size: 14px; text-align: center; }
 
@@ -543,6 +619,8 @@ footer { margin-top: auto; text-align: center; }
   .map-area { order: -1; }
   .panel { padding: 16px 16px 12px; gap: 14px; border: 0; }
   h1 { font-size: 24px; }
+  .hero { min-height: 146px; padding: 12px 14px 74px; }
+  .scene { height: 76px; }
   .setup-card { padding: 24px 18px; }
 }
 

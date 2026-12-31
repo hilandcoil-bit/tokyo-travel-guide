@@ -328,6 +328,7 @@
 
   /* ערים שהמשתמש הוסיף. Gemini בוחר את המקומות, והקוד בודק אותם */
 
+  const MOODS = ["sea", "mountains", "desert", "metropolis", "oldtown"]; // לערים שהמשתמש מוסיף
   const CITIES_STORAGE = "travelbox-cities";
   const CITY_MIN_PLACES = 4;
   const CITY_RADIUS = 60000; // מקום רחוק יותר ממרכז העיר נחשב טעות
@@ -345,7 +346,8 @@
     if (!source || !Array.isArray(data.places) || !isPoint(source)) return null;
     const newCity = {
       name: clean(source.name, 40), english: clean(source.english, 60), country: clean(source.country, 2).toUpperCase(),
-      zone: clean(source.timezone, 60), weather: { lat: source.lat, lng: source.lng }, added: true
+      zone: clean(source.timezone, 60), weather: { lat: source.lat, lng: source.lng }, added: true,
+      mood: MOODS.includes(source.mood) ? source.mood : ""
     };
     const slug = normalizeName(newCity.english).replace(/[^a-z0-9]/g, "");
     if (!newCity.name || !slug || !/^[A-Z]{2}$/.test(newCity.country) || !newCity.zone) return null;
@@ -466,7 +468,149 @@
     tick();
   }
 
+  /* ---------- אווירה: ציור לכל עיר. הצבעים ב-style.css, לפי אותו שם ---------- */
+
+  function shape(d, fill, extra) { return '<path d="' + d + '" fill="' + fill + '"' + (extra || "") + "/>"; }
+  function box(x, y, w, h, fill, round) {
+    return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + fill + '"' + (round ? ' rx="' + round + '"' : "") + "/>";
+  }
+  function disc(x, y, r, fill) { return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + fill + '"/>'; }
+  // בניין עם שורות חלונות
+  function tower(x, top, w, fill, glass, stepX, stepY) {
+    let out = box(x, top, w, 100 - top, fill);
+    for (let y = top + 6; y < 82; y += stepY || 9) {
+      for (let at = x + 4; at + 4 <= x + w - 2; at += stepX || 8) out += box(at, y, 4, 4, glass);
+    }
+    return out;
+  }
+  // בניין באוהאוס: מרפסות ארוכות ופינה מעוגלת
+  function bauhaus(x, top, w, fill) {
+    let out = '<path d="M' + x + " 100V" + top + "h" + (w - 9) + "q9 0 9 9V100z" + '" fill="' + fill + '"/>';
+    for (let y = top + 7; y < 80; y += 11) out += box(x + 5, y, w - 5, 4, "#7fa9bd", 2);
+    return out;
+  }
+  function palm(x, base, tall, leaf) {
+    const y = base - tall;
+    return shape("M" + (x - 1.5) + " " + base + "q3 -" + tall / 2 + " 0 -" + tall + "h3q3 " + tall / 2 + " 0 " + tall + "z", "#8a5a34") +
+      shape("M" + x + " " + y + "q-9 -9 -17 1q9 -4 17 -1q-12 1 -13 11q6 -8 13 -11q9 -9 17 1q-9 -4 -17 -1q12 1 13 11q-6 -8 -13 -11q-2 -9 -8 -11q7 1 8 11q2 -9 8 -11q-7 1 -8 11", leaf);
+  }
+  function cypress(x, base, tall, fill) {
+    return shape("M" + x + " " + (base - tall) + "q9 " + tall * 0.6 + " 0 " + tall + "q-9 -" + tall * 0.4 + " 0 -" + tall, fill);
+  }
+  function boat(x, y, sail) {
+    return shape("M" + (x - 13) + " " + y + "h26l-5 7h-16z", "#7a3b22") + shape("M" + x + " " + (y - 24) + "v22h-11z", sail) + shape("M" + (x + 2) + " " + (y - 19) + "v17h8z", "#fff");
+  }
+  function waves(y, color) {
+    let d = "M0 " + y;
+    for (let i = 0; i < 20; i++) d += "q10 " + (i % 2 ? 3 : -3) + " 20 0";
+    return shape(d + "V100H0z", color);
+  }
+  function battlements(x, y, w, fill) {
+    let out = box(x, y, w, 100 - y, fill);
+    for (let at = x; at < x + w - 3; at += 9) out += box(at, y - 5, 5, 6, fill);
+    return out;
+  }
+  function gable(x, top, w, wall, roof) {
+    return box(x, top, w, 100 - top, wall) + shape("M" + (x - 3) + " " + top + "l" + (w / 2 + 3) + " -15l" + (w / 2 + 3) + " 15z", roof) +
+      box(x + w / 2 - 9, top + 8, 5, 7, "#8c5a4a") + box(x + w / 2 + 4, top + 8, 5, 7, "#8c5a4a");
+  }
+
+  const SCENES = {
+    // שקיעה, בניינים לבנים וים
+    telaviv: function () {
+      return disc(62, 62, 23, "#ffb347") + tower(196, 22, 22, "#a9c6d6", "#e8f4fa") + tower(222, 10, 20, "#93b6ca", "#e8f4fa") + tower(330, 18, 24, "#a9c6d6", "#e8f4fa") +
+        bauhaus(156, 52, 46, "#fff") + bauhaus(206, 42, 52, "#f7fbfd") + bauhaus(262, 54, 48, "#fff") + bauhaus(314, 44, 46, "#f7fbfd") + bauhaus(364, 56, 40, "#fff") +
+        shape("M0 78H150L180 88H400V100H0z", "#f6dcae") + shape("M0 70H132Q150 80 118 88T60 100H0z", "#2f9fc6") + shape("M0 80q20 -4 40 0t40 0t34 1", "none", ' stroke="#fff" stroke-width="2" opacity=".7"') +
+        palm(172, 92, 34, "#2f7d4f") + palm(302, 94, 28, "#2f7d4f") + palm(388, 94, 32, "#2f7d4f");
+    },
+    // חומות אבן, כיפת הזהב, מגדל דוד וברושים
+    jerusalem: function () {
+      return shape("M0 72Q70 46 150 62T300 54T400 64V100H0z", "#e3c38d") +
+        box(196, 58, 46, 26, "#4f8fa3") + box(196, 56, 46, 4, "#eadbb8") + box(206, 48, 26, 10, "#5b9bb0") + shape("M205 48q0 -24 14 -26q14 2 14 26z", "#f2b21d") + box(218, 15, 2, 8, "#c98d0c") +
+        battlements(318, 40, 26, "#d9b272") + box(327, 18, 9, 22, "#e6c68c") + shape("M325 19q6.500 -12 13 0z", "#b98a45") + box(330, 46, 3, 10, "#8a6430") +
+        box(60, 52, 28, 30, "#ecd3a1") + shape("M60 53q14 -18 28 0z", "#d9b272") + box(92, 58, 34, 24, "#e6c68c") + box(98, 64, 5, 8, "#8a6430", 2) + box(112, 64, 5, 8, "#8a6430", 2) + box(70, 60, 6, 10, "#8a6430", 3) +
+        battlements(0, 78, 400, "#cfa562") + shape("M0 88H400M30 78V88M90 78V88M150 78V88M210 78V88M270 78V88M330 78V88M60 88V100M120 88V100M180 88V100M240 88V100M300 88V100M360 88V100", "none", ' stroke="#b98a45" stroke-width="1.500"') +
+        cypress(40, 80, 40, "#4f6b34") + cypress(150, 80, 46, "#5b7a3c") + cypress(163, 80, 34, "#4f6b34") + cypress(276, 80, 44, "#4f6b34") + cypress(376, 80, 38, "#5b7a3c");
+    },
+    // הכרמל, הגנים המדורגים עם כיפת הזהב, והמפרץ
+    haifa: function () {
+      let terraces = "";
+      for (let i = 0; i < 6; i++) {
+        const y = 24 + i * 7, half = 13 + i * 9;
+        terraces += shape("M" + (210 - half) + " " + (y + 4) + "Q210 " + (y - 3) + " " + (210 + half) + " " + (y + 4) + "v3H" + (210 - half) + "z", i % 2 ? "#8fcf86" : "#5fae5d");
+      }
+      return shape("M0 76Q90 18 210 16T400 48V100H0z", "#3f8f55") + shape("M250 100Q300 52 400 56V100z", "#327646") + terraces + shape("M207 18h6l5 56h-16z", "#f4efe2") +
+        cypress(150, 74, 24, "#1f5a35") + cypress(270, 74, 24, "#1f5a35") + cypress(120, 80, 22, "#1f5a35") + cypress(300, 80, 22, "#1f5a35") +
+        box(190, 66, 40, 16, "#fffaf0") + box(194, 70, 4, 12, "#cbbf9f", 2) + box(202, 70, 4, 12, "#cbbf9f", 2) + box(214, 70, 4, 12, "#cbbf9f", 2) + box(222, 70, 4, 12, "#cbbf9f", 2) + box(199, 57, 22, 9, "#fffaf0") + shape("M198 58q0 -17 12 -18q12 1 12 18z", "#f2b21d") +
+        box(334, 58, 14, 16, "#fff") + box(352, 52, 16, 22, "#f3f7f2") + box(50, 58, 14, 18, "#fff") + box(68, 52, 14, 22, "#f3f7f2") + shape("M0 80H400V100H0z", "#5fae5d") + waves(87, "#2f8fb8") +
+        shape("M58 88h46l-6 8h-34z", "#b5402c") + box(72, 80, 9, 8, "#fff") + box(84, 80, 9, 8, "#ffc629");
+    },
+    // חומת הים, כיפה ירוקה וצריח, וסירות דיג
+    acre: function () {
+      return disc(334, 40, 17, "#ff8f5c") + box(96, 46, 46, 30, "#ecd6a9") + box(150, 54, 40, 22, "#e2c791") + box(290, 56, 44, 22, "#ecd6a9") + box(105, 54, 7, 11, "#8d6b3b", 3) + box(124, 54, 7, 11, "#8d6b3b", 3) + box(162, 60, 7, 10, "#8d6b3b", 3) + box(304, 62, 7, 10, "#8d6b3b", 3) +
+        box(200, 48, 58, 30, "#f3e3bf") + shape("M203 49q0 -26 26 -28q26 2 26 28z", "#2f8f76") + box(228, 13, 2, 9, "#c9962c") + box(212, 56, 8, 14, "#8d6b3b", 4) + box(238, 56, 8, 14, "#8d6b3b", 4) +
+        box(268, 18, 9, 60, "#f7ebcf") + box(265, 32, 15, 4, "#d9bd84") + shape("M267 18l5.500 -14l5.500 14z", "#2f8f76") +
+        battlements(56, 74, 344, "#cda968") + shape("M70 90v-6q0 -6 6 -6t6 6v6zM170 90v-6q0 -6 6 -6t6 6v6zM350 90v-6q0 -6 6 -6t6 6v6z", "#8d6b3b") + waves(87, "#1c8791") + waves(94, "#146d78") +
+        boat(30, 84, "#e8593b") + boat(128, 90, "#ffc629") + boat(306, 90, "#e8593b");
+    },
+    // הרי אדום, ים, אלמוגים ודגים
+    eilat: function () {
+      return disc(330, 24, 14, "#ffc629") + shape("M0 62L34 34L62 52L104 18L146 50L186 28L232 56L276 36L322 58L362 40L400 56V80H0z", "#e08a5f") + shape("M0 70L46 50L92 66L140 44L196 68L250 50L306 70L356 54L400 68V80H0z", "#c05f3a") +
+        waves(68, "#22b3c4") + waves(80, "#138fa6") + box(30, 62, 26, 7, "#fff", 3) + shape("M43 44v18h-14z", "#fff") + palm(384, 72, 34, "#2f7d4f") + palm(366, 72, 26, "#2f7d4f") +
+        shape("M60 100q-2 -14 -10 -16M60 100q0 -16 2 -20M60 100q4 -12 12 -14M270 100q-2 -14 -10 -16M270 100q0 -16 2 -20M270 100q4 -12 12 -14", "none", ' stroke="#ff6f61" stroke-width="5" stroke-linecap="round"') +
+        shape("M180 100q0 -13 13 -13t13 13z", "#ff9f7a") + shape("M126 88q9 -7 18 0l6 -4v8l-6 -4q-9 7 -18 0z", "#ffc629") + shape("M226 92q8 -6 16 0l5 -4v8l-5 -4q-8 6 -16 0z", "#ff8b3d");
+    },
+    // לילה, אורות ניאון, מגדל טוקיו, הר פוג'י ופריחת הדובדבן
+    tokyo: function () {
+      let petals = "";
+      [[24, 30], [60, 14], [96, 40], [150, 20], [250, 26], [306, 12], [350, 34], [384, 16], [186, 8]].forEach(function (at) { petals += disc(at[0], at[1], 2.2, "#ffc4dc"); });
+      return shape("M10 100L92 34q8 -5 16 0L190 100z", "#5a2f86") + shape("M76 47L92 34q8 -5 16 0L124 47l-9 5l-7 -5l-8 6l-8 -6l-7 5z", "#f3e6fb") +
+        tower(0, 56, 30, "#2b1553", "#ff7ac0") + tower(34, 66, 26, "#371c68", "#7fe7f5") + tower(150, 44, 26, "#2b1553", "#ffd86b") + tower(180, 58, 28, "#371c68", "#ff7ac0") + tower(286, 40, 26, "#2b1553", "#7fe7f5") + tower(316, 54, 32, "#371c68", "#ffd86b") + tower(352, 34, 24, "#2b1553", "#ff7ac0") + tower(378, 60, 24, "#371c68", "#7fe7f5") +
+        shape("M247 2h2l3 32l5 28l13 38h-9l-13 -26l-13 26h-9l13 -38l5 -28z", "#ff5b3a") + box(240, 56, 16, 5, "#fff") + box(243, 33, 10, 4, "#fff") +
+        shape("M88 100V72M116 100V72", "none", ' stroke="#ff4d5e" stroke-width="5"') + shape("M76 66q26 6 52 0v6q-26 5 -52 0zM84 78h36v4h-36z", "#ff4d5e") + petals;
+    },
+    sea: function () {
+      return disc(66, 26, 15, "#ffc629") + shape("M210 72Q290 30 400 44V80H210z", "#6fb58a") + box(250, 52, 20, 22, "#fff") + box(276, 44, 22, 28, "#fdf6ea") + box(304, 50, 24, 22, "#fff") + box(334, 42, 20, 28, "#fdf6ea") + shape("M247 52l13 -9l13 9zM301 50l15 -10l15 10z", "#e0704f") +
+        waves(70, "#3aa6cf") + waves(82, "#1f86b3") + boat(130, 72, "#ff7a59") + boat(190, 84, "#ffc629") + shape("M300 100Q340 82 400 84V100z", "#f3dcae") + palm(372, 88, 38, "#2f7d4f");
+    },
+    mountains: function () {
+      let pines = "";
+      [14, 40, 70, 238, 266, 330, 356, 384].forEach(function (x, i) { const t = 24 + i % 3 * 6; pines += shape("M" + x + " " + (94 - t) + "l11 " + t + "h-22z", i % 2 ? "#2f5d4a" : "#3c7058"); });
+      return shape("M0 76L60 30L110 64L186 8L262 66L316 26L400 78V100H0z", "#7f9fb3") + shape("M164 24L186 8L208 25L196 32L186 24L176 33zM300 38L316 26L332 37L322 43L314 37z", "#fff") + shape("M0 88Q100 62 210 80T400 76V100H0z", "#6d9a7f") +
+        pines + box(136, 72, 30, 18, "#a8693f") + shape("M130 73l21 -16l21 16z", "#6b3a22") + box(147, 78, 8, 12, "#ffd86b") + shape("M0 92Q200 84 400 92V100H0z", "#4f8066");
+    },
+    desert: function () {
+      return disc(300, 34, 21, "#fff1c4") + shape("M0 74Q80 44 170 68T330 58T400 66V100H0z", "#e7a765") + box(150, 50, 34, 30, "#c98448") + box(186, 42, 24, 38, "#d99557") + box(214, 54, 36, 26, "#c98448") + shape("M186 43q12 -17 24 0z", "#8f5426") + box(194, 54, 8, 13, "#6d3c18", 4) + box(160, 58, 6, 9, "#6d3c18", 3) + box(228, 62, 6, 9, "#6d3c18", 3) +
+        shape("M0 84Q110 62 220 82T400 78V100H0z", "#d98f4e") + palm(120, 86, 36, "#4e7a3a") + palm(272, 84, 30, "#4e7a3a") + palm(136, 88, 26, "#4e7a3a") + shape("M0 95Q160 82 400 93V100H0z", "#c27a3c");
+    },
+    metropolis: function () {
+      return disc(78, 30, 16, "#ffd27a") + tower(24, 48, 26, "#a7aee0", "#dfe3fb") + tower(110, 36, 24, "#a7aee0", "#dfe3fb") + tower(232, 26, 26, "#a7aee0", "#dfe3fb") + tower(338, 38, 26, "#a7aee0", "#dfe3fb") +
+        tower(0, 62, 30, "#4d55a3", "#ffd86b") + tower(52, 54, 30, "#5d66b8", "#dfe3fb") + tower(86, 66, 28, "#4d55a3", "#ffd86b") + tower(138, 44, 30, "#4d55a3", "#dfe3fb") + shape("M184 24h2l1 -16l1 16h2l6 12v64h-18v-64z", "#3d4590") + tower(200, 56, 30, "#5d66b8", "#ffd86b") + tower(260, 46, 32, "#4d55a3", "#dfe3fb") + tower(296, 60, 38, "#5d66b8", "#ffd86b") + tower(366, 50, 34, "#4d55a3", "#dfe3fb") +
+        shape("M0 92H400V100H0z", "#2a2f6e");
+    },
+    oldtown: function () {
+      return shape("M0 74Q120 50 240 66T400 60V100H0z", "#e6b7a2") + box(196, 34, 20, 60, "#f3dfc4") + shape("M192 35l14 -30l14 30z", "#7a4a56") + disc(206, 46, 6, "#fff") + shape("M206 42v4h3", "none", ' stroke="#5e1b29" stroke-width="1.500"') +
+        gable(10, 62, 34, "#f6d9a8", "#b5533f") + gable(50, 54, 32, "#efc0a4", "#a44636") + gable(88, 64, 36, "#fbe9cf", "#b5533f") + gable(130, 56, 32, "#dfc9b4", "#a44636") + gable(166, 66, 28, "#f6d9a8", "#b5533f") + gable(222, 58, 34, "#fbe9cf", "#a44636") + gable(262, 66, 34, "#efc0a4", "#b5533f") + gable(302, 54, 32, "#f6d9a8", "#a44636") + gable(340, 64, 36, "#dfc9b4", "#b5533f") + gable(380, 58, 30, "#fbe9cf", "#a44636") +
+        shape("M0 92H400V100H0z", "#b98d7c");
+    }
+  };
+
+  // עיר שנוספה בלי אופי ידוע (למשל לפני שהייתה אווירה) מקבלת אופי לפי המקומות שבה
+  function themeOf(item) {
+    if (!item.added) return item.id;
+    if (item.mood) return item.mood;
+    return placesIn(item.id).some(function (place) { return place.category === "beach"; }) ? "sea" : "metropolis";
+  }
+
+  function renderTheme() {
+    const theme = themeOf(findCity(city));
+    if (document.documentElement.dataset.theme === theme) return;
+    document.documentElement.dataset.theme = theme;
+    $("scene").innerHTML = '<svg viewBox="0 0 400 100" preserveAspectRatio="xMidYMax slice">' + SCENES[theme]() + "</svg>";
+  }
+
   function renderCity() {
+    renderTheme();
     document.querySelectorAll("#cities [data-city]").forEach(function (button) {
       button.setAttribute("aria-pressed", String(button.dataset.city === city));
     });
@@ -1321,13 +1465,14 @@
   const CITY_INSTRUCTIONS = [
     "אתה בונה רשימת מקומות לטיול בעיר אחת, בכל מקום בעולם. שם העיר יכול להיות בכל שפה ועם שגיאת כתיב קלה.",
     "החזר רק JSON, בלי שום טקסט נוסף, במבנה הזה:",
-    '{"found": true, "city": {"name": "שם העיר בעברית", "english": "English name", "country": "קוד מדינה של שתי אותיות לפי ISO", "lat": 48.8566, "lng": 2.3522, "timezone": "Europe/Paris"}, "places": [{"name": "שם בעברית", "english": "English name", "short": "שם קצר בעברית לשלט, עד 15 תווים", "category": "culture", "lat": 48.8606, "lng": 2.3376, "kids": true, "text": "משפט תיאור קצר בעברית"}]}',
+    '{"found": true, "city": {"name": "שם העיר בעברית", "english": "English name", "country": "קוד מדינה של שתי אותיות לפי ISO", "lat": 48.8566, "lng": 2.3522, "timezone": "Europe/Paris", "mood": "oldtown"}, "places": [{"name": "שם בעברית", "english": "English name", "short": "שם קצר בעברית לשלט, עד 15 תווים", "category": "culture", "lat": 48.8606, "lng": 2.3376, "kids": true, "text": "משפט תיאור קצר בעברית"}]}',
     "כללים:",
     "- אם אין עיר כזו, או שזו מדינה או אזור ולא עיר או יישוב, אל תנחש. החזר {\"found\": false}.",
     "- אם יש כמה ערים בשם הזה, בחר את המוכרת ביותר, אלא אם צוינה מדינה.",
     "- 10 עד 12 מקומות שונים, אמיתיים ומוכרים, שאתה בטוח שקיימים ופעילים בעיר או ממש לידה. בעיר קטנה אפשר פחות, לפחות 4.",
     "- category היא אחת מאלה: food (שווקים, רחובות אוכל ומסעדות ותיקות), beach (חוף ים, אגם או נהר שאפשר לבלות בו), culture (אתרים, מוזיאונים, פארקים ונופים), nightlife (ברים ומועדונים).",
     "- גוון בין הקטגוריות, אבל השמט קטגוריה שלא באמת קיימת בעיר. אל תמציא חוף.",
+    "- mood הוא האופי שהכי מזוהה עם העיר, אחד מאלה: sea (עיר חוף), mountains (הרים, יערות או שלג), desert (מדבר), metropolis (עיר גדולה של גורדי שחקים), oldtown (עיר היסטורית עם סמטאות ובתים ישנים).",
     "- lat ו-lng הם המיקום המדויק ביותר שאתה יודע, במספרים עשרוניים.",
     "- kids הוא true רק אם המקום מתאים לילדים.",
     "- בלי מחירים ובלי שעות פתיחה."
