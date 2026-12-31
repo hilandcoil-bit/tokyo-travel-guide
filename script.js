@@ -1839,16 +1839,28 @@
 
   /* ---------- שיתוף הטיול ---------- */
 
-  // הטיול כולו נמצא בתוך הקישור, אחרי הסימן #. הוא לא נשמר בשום שרת
+  // הקישור הרגיל: #k7x2m9. ההזמנה נשמרת באחסון של האתר (api/trip.js), בלי מה שנכתב בטופס.
+  // אם השמירה לא הצליחה, הטיול כולו נמצא בתוך הקישור, אחרי הסימן #:
+  // קישור קצר: #open-your-travelbox-קוד, כשכל המקומות מוכרים לאתר.
+  // קישור ארוך: #open-your-travelbox=נתונים, לערים שהמשתמש הוסיף
   const SITE = "https://travelbox-guide.vercel.app/";
-  const TRIP_HASH = "#trip=";
+  const SHARE_SITE = "https://open-your-travelbox.vercel.app/"; // אותו אתר, בכתובת של ההזמנות
+  const TRIPS = "/api/trip";
+  const SAVED_TRIP = /^#[a-hjkmnp-z2-9]{6}$/;
+  const TRIP_HASH = "#open-your-travelbox";
+  const OLD_TRIP_HASH = "#trip="; // הזמנות שנשלחו לפני הקישור הקצר
+  const CODE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const CODE_START = Date.UTC(2026, 0, 1);
+  // המספר של כל מקום בקישור הקצר. מוסיפים רק בסוף ולא משנים את הסדר, אחרת הזמנות ישנות יתקלקלו
+  const SHORT_IDS = (
+    "port sarona carmel levinsky metzitzim gordon frishman jerusalembeach tamuseum habima " +
+    "eretzisrael clocktower mahaneyehuda israelmuseum towerofdavid bahai stellamaris maritime eljazzar prisoners " +
+    "coral timna tsukiji toyosu ameyoko omoide kyubey ukai odaiba kasai " +
+    "jonanjima omori sensoji meiji museum tower goldengai benfiddich highfive womb " +
+    "zerotokyo"
+  ).split(" ");
   const INVITE = "התיק כמעט ארוז, המסלול מוכן. חסרים רק אתם\u00a0😉";
   const DAY_MS = 86400000;
-
-  // הקישור מוביל לאתר שבאוויר גם כשמשתפים מהמחשב
-  function siteUrl() {
-    return /^(localhost|127\.|\[?::1|192\.168\.|$)/.test(location.hostname) ? SITE : location.origin + "/";
-  }
 
   function parseDate(value) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value + "T00:00:00Z") : null;
@@ -1878,9 +1890,9 @@
   }
 
   // רק מה שהחברים צריכים לראות. בלי "מי מגיע", "מה חשוב לנו" והתקציב
-  function tripFromPlan(date) {
+  function tripFromPlan(date, planDays) {
     const cities = [];
-    const days = plan.map(function (stops) {
+    const days = planDays.map(function (stops) {
       return stops.map(function (stop) {
         const place = findPlace(stop.placeId);
         let index = cities.findIndex(function (item) { return item.id === place.city; });
@@ -1897,21 +1909,102 @@
     return { date: date, cities: cities, days: days };
   }
 
+  function toCode(number, length) {
+    let out = "";
+    for (let i = 0; i < length; i++) { out = CODE[number % 64] + out; number = Math.floor(number / 64); }
+    return out;
+  }
+
+  function fromCode(text) {
+    return Array.from(text).reduce(function (sum, char) {
+      if (!CODE.includes(char)) throw new Error("code");
+      return sum * 64 + CODE.indexOf(char);
+    }, 0);
+  }
+
+  // תו ביקורת, כדי לזהות קישור שנחתך. תמיד אות או ספרה, כדי שוואטסאפ יכלול אותו בקישור
+  function checkMark(text) {
+    let sum = 7;
+    for (const char of text) sum = (sum * 31 + char.charCodeAt(0)) % 100003;
+    return CODE[sum % 62];
+  }
+
+  function minutesOf(time) { return Number(time.slice(0, 2)) * 60 + Number(time.slice(3)); }
+
+  // תאריך ב-3 תווים, וכל עצירה ב-5: מקום, התחלה וסיום. מחזיר null אם יש מקום שלא מוכר לאתר
+  function shortCode(date, planDays) {
+    if (!planDays.every(function (stops) { return stops.every(function (stop) { return SHORT_IDS.includes(stop.placeId); }); })) return null;
+    const dayNumber = Math.round((parseDate(date).getTime() - CODE_START) / DAY_MS);
+    if (dayNumber < 0 || dayNumber >= 64 * 64 * 64) return null;
+    const code = toCode(dayNumber, 3) + planDays.map(function (stops) {
+      return stops.map(function (stop) {
+        return CODE[SHORT_IDS.indexOf(stop.placeId)] + toCode(minutesOf(stop.start), 2) + toCode(minutesOf(stop.end), 2);
+      }).join("");
+    }).join(".");
+    return code + checkMark(code);
+  }
+
+  // בקישור הקצר אין מקום להסברים של Gemini, ולכן מופיע התיאור הקבוע של המקום
+  function withPlaceTexts(planDays) {
+    return planDays.map(function (stops) {
+      return stops.map(function (stop) { return Object.assign({}, stop, { reason: findPlace(stop.placeId).text }); });
+    });
+  }
+
+  function decodeShort(full) {
+    try {
+      const code = full.slice(0, -1);
+      if (full.length > 100 || full.slice(-1) !== checkMark(code)) return null;
+      const date = new Date(CODE_START + fromCode(code.slice(0, 3)) * DAY_MS).toISOString().slice(0, 10);
+      const time = function (text) {
+        const minutes = fromCode(text);
+        const clean = cleanTime(Math.floor(minutes / 60) + ":" + String(minutes % 60).padStart(2, "0"));
+        if (!clean) throw new Error("time");
+        return clean;
+      };
+      const planDays = code.slice(3).split(".").map(function (day) {
+        if (!day || day.length % 5 || day.length > 20) throw new Error("day");
+        return day.match(/.{5}/g).map(function (part) {
+          const id = SHORT_IDS[fromCode(part[0])];
+          if (!findPlace(id)) throw new Error("place");
+          return { placeId: id, start: time(part.slice(1, 3)), end: time(part.slice(3)) };
+        });
+      });
+      return planDays.length <= 3 ? tripFromPlan(date, withPlaceTexts(planDays)) : null;
+    } catch (error) {
+      console.error("קישור לא תקין", error);
+      return null;
+    }
+  }
+
+  function isTripHash(hash) { return SAVED_TRIP.test(hash) || hash.startsWith(TRIP_HASH) || hash.startsWith(OLD_TRIP_HASH); }
+
+  function readTripHash(hash) {
+    if (SAVED_TRIP.test(hash)) return loadTrip(hash.slice(1));
+    if (hash.startsWith(OLD_TRIP_HASH)) return decodeTrip(hash.slice(OLD_TRIP_HASH.length));
+    const rest = hash.slice(TRIP_HASH.length);
+    return rest[0] === "=" ? decodeTrip(rest.slice(1)) : decodeShort(rest.slice(1));
+  }
+
   async function pipe(bytes, stream) {
     return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
   }
 
-  // z: דחוס. j: דפדפן ישן שלא יודע לדחוס
-  async function encodeTrip(trip) {
-    let bytes = new TextEncoder().encode(JSON.stringify([
+  function packTrip(trip) {
+    return [
       trip.date,
       trip.cities.map(function (item) { return [item.name, item.english, item.theme, item.added ? 1 : 0]; }),
       trip.days.map(function (stops) {
         return stops.map(function (stop) {
-          return [stop.start, stop.end, stop.city, stop.name, stop.english, stop.category, stop.lat, stop.lng, stop.reason];
+          return [stop.start, stop.end, stop.city, stop.name, stop.english, stop.category, stop.lat, stop.lng, stop.reason.slice(0, 300)];
         });
       })
-    ]));
+    ];
+  }
+
+  // z: דחוס. j: דפדפן ישן שלא יודע לדחוס
+  async function encodeTrip(trip) {
+    let bytes = new TextEncoder().encode(JSON.stringify(packTrip(trip)));
     let kind = "j";
     try {
       bytes = await pipe(bytes, new CompressionStream("deflate-raw"));
@@ -1922,38 +2015,76 @@
     return kind + btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
-  // כל אחד יכול לכתוב קישור, ולכן בודקים כל שדה. מחזיר null אם משהו לא תקין
+  // כל אחד יכול לכתוב קישור, ולכן בודקים כל שדה. זורק שגיאה אם משהו לא תקין
+  function unpackTrip(data) {
+    const text = function (value, max) {
+      if (typeof value !== "string" || !value.trim()) throw new Error("text");
+      return value.trim().slice(0, max);
+    };
+    const check = function (ok) { if (!ok) throw new Error("trip"); };
+    check(parseDate(data[0]) && data[1].length >= 1 && data[1].length <= 3 && data[2].length >= 1 && data[2].length <= 3);
+    const cities = data[1].map(function (item) {
+      check(Object.keys(SCENES).includes(item[2]));
+      return { name: text(item[0], 40), english: text(item[1], 60), theme: item[2], added: item[3] === 1 };
+    });
+    const days = data[2].map(function (stops) {
+      check(stops.length >= 1 && stops.length <= 4);
+      return stops.map(function (item) {
+        const stop = {
+          start: cleanTime(item[0]), end: cleanTime(item[1]), city: item[2], name: text(item[3], 60), english: text(item[4], 80),
+          category: item[5], lat: item[6], lng: item[7], reason: text(item[8], 300)
+        };
+        check(stop.start && stop.end && cities[stop.city] && Object.keys(CATEGORY_NAMES).includes(stop.category) && isPoint(stop));
+        return stop;
+      });
+    });
+    return { date: data[0], cities: cities, days: days };
+  }
+
+  // מחזיר null אם הקישור לא תקין
   async function decodeTrip(code) {
     try {
       if (code.length > 12000) return null;
       let bytes = Uint8Array.from(atob(code.slice(1).replace(/-/g, "+").replace(/_/g, "/")), function (char) { return char.charCodeAt(0); });
       if (code[0] === "z") bytes = await pipe(bytes, new DecompressionStream("deflate-raw"));
-      const data = JSON.parse(new TextDecoder().decode(bytes));
-      const text = function (value, max) {
-        if (typeof value !== "string" || !value.trim()) throw new Error("text");
-        return value.trim().slice(0, max);
-      };
-      const check = function (ok) { if (!ok) throw new Error("trip"); };
-      check(parseDate(data[0]) && data[1].length >= 1 && data[1].length <= 3 && data[2].length >= 1 && data[2].length <= 3);
-      const cities = data[1].map(function (item) {
-        check(Object.keys(SCENES).includes(item[2]));
-        return { name: text(item[0], 40), english: text(item[1], 60), theme: item[2], added: item[3] === 1 };
-      });
-      const days = data[2].map(function (stops) {
-        check(stops.length >= 1 && stops.length <= 4);
-        return stops.map(function (item) {
-          const stop = {
-            start: cleanTime(item[0]), end: cleanTime(item[1]), city: item[2], name: text(item[3], 60), english: text(item[4], 80),
-            category: item[5], lat: item[6], lng: item[7], reason: text(item[8], 300)
-          };
-          check(stop.start && stop.end && cities[stop.city] && Object.keys(CATEGORY_NAMES).includes(stop.category) && isPoint(stop));
-          return stop;
-        });
-      });
-      return { date: data[0], cities: cities, days: days };
+      return unpackTrip(JSON.parse(new TextDecoder().decode(bytes)));
     } catch (error) {
       console.error("קישור לא תקין", error);
       return null;
+    }
+  }
+
+  // טיול שכבר נשמר לא נשמר שוב, כדי לחסוך במכסה של האחסון
+  const savedTrips = new Map();
+
+  // מחזיר קוד קצר, או "" אם השמירה לא הצליחה
+  async function saveTrip(trip) {
+    const body = JSON.stringify(packTrip(trip));
+    if (savedTrips.has(body)) return savedTrips.get(body);
+    try {
+      const response = await fetch(TRIPS, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: body, signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) throw new Error("Trip " + response.status);
+      const code = (await response.json()).code;
+      if (!SAVED_TRIP.test("#" + code)) throw new Error("Trip code");
+      savedTrips.set(body, code);
+      return code;
+    } catch (error) {
+      console.error(error); // כמו במחשב, שבו אין אחסון: משתמשים בקישור הארוך יותר
+      return "";
+    }
+  }
+
+  async function loadTrip(code) {
+    try {
+      const response = await fetch(TRIPS + "?code=" + code, { signal: AbortSignal.timeout(12000) });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error("Trip " + response.status);
+      return unpackTrip(await response.json());
+    } catch (error) {
+      console.error(error);
+      return "retry";
     }
   }
 
@@ -1965,26 +2096,34 @@
     const run = ++shareRun;
     const date = $("shareDate").value;
     setText($("shareNote"), "");
+    setText($("shareStatus"), "");
     $("shareActions").hidden = true;
     if (!plan || !parseDate(date)) {
       $("shareTitle").textContent = "בחרו תאריך, וההזמנה תהיה מוכנה.";
       return;
     }
-    const trip = tripFromPlan(date);
+    const trip = tripFromPlan(date, plan);
     const title = tripTitle(trip);
     const dates = tripDates(date, trip.days.length);
     $("shareTitle").replaceChildren(element("strong", "", title), element("span", "", dates));
-    const link = siteUrl() + TRIP_HASH + await encodeTrip(trip);
+    setText($("shareStatus"), "אורזים את ההזמנה…");
+    await new Promise(function (resolve) { setTimeout(resolve, 500); }); // שלא נשמור כל תאריך בדרך
     if (run !== shareRun) return;
+    const saved = await saveTrip(trip);
+    if (run !== shareRun) return;
+    const short = shortCode(date, plan);
+    const link = saved ? SHARE_SITE + "#" + saved : SHARE_SITE + TRIP_HASH + (short ? "-" + short : "=" + await encodeTrip(trip));
+    if (run !== shareRun) return;
+    setText($("shareStatus"), "");
     shareText = [
       "✨ " + title + " ✨", "🗓️ " + dates, "", INVITE, "",
       trip.days.map(function (stops, i) {
         return "📍 " + (trip.days.length > 1 ? "יום " + (i + 1) + ": " : "") + stops.map(function (stop) { return stop.name; }).join(", ");
       }).join("\n"),
-      "", "כל הפרטים מחכים לכם כאן:", link, "", "ורוצים לתכנן טיול משלכם?", siteUrl()
+      "", "🎁 Open your TravelBox:", link, "", "ורוצים לתכנן טיול משלכם?", SITE
     ].join("\n");
     $("shareWhatsapp").href = "https://wa.me/?text=" + encodeURIComponent(shareText);
-    $("sharePreview").href = location.pathname + link.slice(link.indexOf("#"));
+    $("sharePreview").href = saved ? link : location.pathname + link.slice(link.indexOf("#"));
     $("shareMore").hidden = !navigator.share;
     $("shareActions").hidden = false;
   }
@@ -2022,7 +2161,8 @@
 
   function siteLink(className, text) {
     const link = element("a", className, text);
-    link.href = location.pathname;
+    // מכתובת ההזמנות עוברים לכתובת הרגילה של האתר
+    link.href = location.origin + "/" === SHARE_SITE ? SITE : location.pathname;
     return link;
   }
 
@@ -2061,11 +2201,13 @@
   }
 
   // בלי מפה ובלי Gemini, ולכן פתיחת הזמנה לא מורידה מהמכסה
-  async function showSharedTrip(code) {
+  async function showSharedTrip(hash) {
     const view = $("trip");
     document.querySelector(".app").hidden = true;
     view.hidden = false;
-    const trip = await decodeTrip(code);
+    view.replaceChildren(element("p", "plan-status trip-loading", "פותחים את ההזמנה…"));
+    const loaded = await readTripHash(hash);
+    const trip = loaded === "retry" ? null : loaded;
     const hero = element("header", "hero trip-hero");
     const scene = element("div", "scene");
     scene.setAttribute("aria-hidden", "true");
@@ -2075,7 +2217,9 @@
     const footer = element("footer", "trip-footer");
 
     if (!trip) {
-      hero.append(scene, brand, element("h1", "", "ההזמנה לא נפתחה"), element("p", "lead", "כנראה שהקישור לא הועתק במלואו. בקשו שישלחו לכם אותו שוב."));
+      hero.append(scene, brand, element("h1", "", "ההזמנה לא נפתחה"), element("p", "lead", loaded === "retry" ?
+        "לא הצלחנו להביא אותה כרגע. בדקו את החיבור ונסו לרענן בעוד רגע." :
+        "כנראה שהקישור לא הועתק במלואו. בקשו שישלחו לכם אותו שוב."));
       footer.append(element("p", "", "ובינתיים, אפשר לתכנן טיול משלכם."), siteLink("primary", "לאתר TravelBox"));
       view.replaceChildren(hero, footer);
       return;
@@ -2094,7 +2238,7 @@
 
   // קישור להזמנה שנפתח כשהאתר כבר פתוח באותה לשונית
   window.addEventListener("hashchange", function () {
-    if (location.hash.startsWith(TRIP_HASH)) location.reload();
+    if (isTripHash(location.hash)) location.reload();
   });
 
   /* ---------- מסלול הליכה ---------- */
@@ -2619,8 +2763,8 @@
     $("chatMissing").hidden = hasChat() || !checked;
     if (checked && !hasChat()) $("answer").textContent = "בינתיים אפשר לבחור מקום מהרשימה.";
   }
-  if (location.hash.startsWith(TRIP_HASH)) {
-    showSharedTrip(location.hash.slice(TRIP_HASH.length));
+  if (isTripHash(location.hash)) {
+    showSharedTrip(location.hash);
     return;
   }
   renderChatAccess(Boolean(keys.chat));

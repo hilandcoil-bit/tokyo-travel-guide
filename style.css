@@ -668,6 +668,7 @@ a.primary { display: block; text-align: center; text-decoration: none; }
 /* מה שהחברים רואים */
 .trip { display: grid; gap: 16px; align-content: start; width: 100%; max-width: 680px; min-height: 100%; margin: 0 auto; padding: 16px 16px 40px; }
 html:has(.trip:not([hidden])), body:has(.trip:not([hidden])) { height: auto; min-height: 100%; background: var(--tint); }
+.trip-loading { justify-self: center; margin-top: 30vh; font-size: 20px; }
 .trip-hero { padding: 20px 24px calc(26% + 8px); border-radius: 20px; }
 .trip-hero .scene { height: auto; aspect-ratio: 4 / 1; }
 .trip-brand { display: inline-block; padding: 4px 0; color: inherit; font-weight: 700; text-decoration: none; }
