@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TravelBox · מדריך טיולים חכם</title>
   <meta name="description" content="מפה ומדריך חכם שעוזרים לבחור עיר ומקום לטיול.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="TravelBox">
+  <meta property="og:title" content="TravelBox · מדריך טיולים חכם">
+  <meta property="og:description" content="בוחרים עיר, מתכננים טיול ומזמינים חברים.">
+  <meta property="og:image" content="https://travelbox-guide.vercel.app/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23142c5c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23ffc629'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -119,6 +127,19 @@
           <h2>התוכנית שלכם</h2>
           <div id="planDays" class="filters" role="group" aria-label="בחירת יום"></div>
           <ol id="planStops" class="plan-stops"></ol>
+          <button id="shareToggle" type="button" class="primary share-toggle" aria-expanded="false" aria-controls="share">להזמין חברים לטיול</button>
+          <div id="share" class="share" hidden>
+            <label for="shareDate">מתי יוצאים?</label>
+            <input id="shareDate" type="date">
+            <p id="shareTitle" class="share-title" role="status"></p>
+            <div id="shareActions" class="share-actions" hidden>
+              <a id="shareWhatsapp" class="primary" target="_blank" rel="noopener">שליחה בוואטסאפ</a>
+              <button id="shareCopy" type="button" class="plan-toggle">העתקת ההזמנה</button>
+              <button id="shareMore" type="button" class="plan-toggle" hidden>אפשרויות נוספות</button>
+              <a id="sharePreview" class="maps-link" target="_blank" rel="noopener">כך החברים יראו את זה</a>
+            </div>
+            <p id="shareNote" class="city-note" role="status" hidden></p>
+          </div>
           <button id="planClear" type="button" class="link">ניקוי התוכנית</button>
         </div>
       </section>
@@ -164,6 +185,9 @@
       </div>
     </section>
   </div>
+
+  <!-- טיול ששותף: רק הטיול, בלי המפה והמדריך -->
+  <main id="trip" class="trip" hidden></main>
 
   <dialog id="setup" class="setup" aria-labelledby="setupTitle">
     <form id="setupForm" class="setup-card" novalidate>
